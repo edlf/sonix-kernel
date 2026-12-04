@@ -496,6 +496,9 @@
 	fuel-gauge@62 {
 		compatible = "cellwise,cw2015";
 		reg = <0x62>;
+		/* polled every second, with the 4.4 driver's level corrections */
+		cellwise,monitor-interval-ms = <1000>;
+		hiby,soc-corrections;
 		/* the profile of cw2015.sh */
 		cellwise,battery-profile = /bits/ 8 <
 			0x18 0x0A 0x6D 0x6E 0x6E 0x6B 0x69 0x64

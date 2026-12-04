@@ -102,6 +102,7 @@ struct ingenicfb_device {
 	int is_suspend;
 	unsigned int pan_display_count;
 	int blank;
+	int blank_at_suspend;	/* the screen was off when the system suspended */
 	unsigned int pseudo_palette[16];
 	int slcd_continua;
 

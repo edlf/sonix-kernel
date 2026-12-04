@@ -109,6 +109,7 @@ struct goodix_ts_data {
 	bool gesture_sw;		/* switched on in sysfs */
 	bool blanked;			/* the framebuffer is powered down */
 	bool dozing;			/* the controller is in doze mode */
+	bool powered_off;		/* blank without gesture wake: supply off */
 	bool doze_irq_wake;		/* suspended with the IRQ as wake source */
 	struct mutex gesture_lock;
 	struct notifier_block fb_nb;

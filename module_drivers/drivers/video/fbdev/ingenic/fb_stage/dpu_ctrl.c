@@ -1390,11 +1390,14 @@ bool dpu_ctrl_rdma_frame_taken(struct dpu_ctrl *dctrl, int frame)
 	return reg_read(dctrl, DC_RDMA_CHAIN_SITE) == dctrl->sreadesc_phys[frame];
 }
 
+/* From the frame panned to last, which may have come while blanked. */
 int dpu_ctrl_rdma_start(struct dpu_ctrl *dctrl)
 {
-	reg_write(dctrl, DC_RDMA_CHAIN_ADDR, dctrl->sreadesc_phys[0]);
+	int frame = dctrl->rdma_start_frame;
+
+	reg_write(dctrl, DC_RDMA_CHAIN_ADDR, dctrl->sreadesc_phys[frame]);
 	reg_write(dctrl, DC_RDMA_CHAIN_CTRL, DC_RDMA_START);
-	dctrl->rdma_last_frame = 0;
+	dctrl->rdma_last_frame = frame;
 	//dump_rdma_desc_reg(dctrl);
 
 	return 0;

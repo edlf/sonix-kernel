@@ -373,6 +373,9 @@
 	fuel-gauge@62 {
 		compatible = "cellwise,cw2015";
 		reg = <0x62>;
+		/* polled every second, with the 4.4 driver's level corrections */
+		cellwise,monitor-interval-ms = <1000>;
+		hiby,soc-corrections;
 		/* the profile of cw2015.sh */
 		cellwise,battery-profile = /bits/ 8 <
 			0x18 0x0A 0x65 0x65 0x69 0x6A 0x6A 0x68
@@ -450,10 +453,16 @@
 	non-removable;
 	keep-power-in-suspend;
 	ingenic,removal-manual;
+	/*
+	 * In-band SDIO interrupt from the controller. Without it the MMC core
+	 * polls the card with CMD52 every 10 ms. The out-of-band host wake
+	 * (PA08) stays unused: the AIC module never used it, and its polarity
+	 * for the BCM chip is unknown.
+	 */
+	cap-sdio-irq;
 	#address-cells = <1>;
 	#size-cells = <0>;
 
-	/* in-band SDIO interrupt; the out-of-band host wake (PA08) is not wired up */
 	wifi: wifi@1 {
 		compatible = "brcm,bcm4329-fmac";
 		reg = <1>;

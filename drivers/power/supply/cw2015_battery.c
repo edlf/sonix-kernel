@@ -56,6 +56,30 @@
 
 #define CW2015_AVERAGING_SAMPLES		3
 
+/*
+ * HiBy's level corrections from their 4.4 driver ("hiby,soc-corrections"):
+ *
+ * - The level where charging stops short of 100 % is kept in the last byte of
+ *   the profile, bit 7 set, and the level is scaled so that it reads 100 %
+ *   there. The profile compare leaves that byte out.
+ * - Away from the middle of a percent a step of one is ignored, in place of
+ *   the 3 % hysteresis.
+ * - A gauge stuck at 0 % on a cell that is plainly not empty is quick-started.
+ * - 0 % on a charger for half an hour resets the gauge, in place of the reset
+ *   on any level stuck for half an hour.
+ */
+#define CW2015_REG_HIGH_SOC		(CW2015_REG_BATINFO + CW2015_SIZE_BATINFO - 1)
+#define CW2015_HIGH_SOC_SHORT		BIT(7)
+#define CW2015_HIGH_SOC_MASK		GENMASK(6, 0)
+#define CW2015_HIGH_SOC_FRESH		96	/* the start after a new profile */
+#define CW2015_HIGH_SOC_MIN		96	/* a charger stop is looked for from here */
+#define CW2015_HIGH_SOC_HOLD_MS		(420 * MSEC_PER_SEC)
+#define CW2015_ZERO_SOC_MIN_MV		3700
+#define CW2015_ZERO_SOC_MS		(10 * MSEC_PER_SEC)
+#define CW2015_ZERO_SOC_CHG_MS		(120 * MSEC_PER_SEC)
+#define CW2015_ZERO_SOC_RETRY_MS	(600 * MSEC_PER_SEC)
+#define CW2015_CHARGING_ZERO_MS		(1800 * MSEC_PER_SEC)
+
 struct cw_battery {
 	struct device *dev;
 	struct workqueue_struct *battery_workqueue;
@@ -79,6 +103,17 @@ struct cw_battery {
 
 	unsigned int read_errors;
 	unsigned int charge_stuck_cnt;
+
+	/* "hiby,soc-corrections" */
+	bool hiby_soc;
+	bool soc_valid;
+	bool high_soc_short;
+	u8 high_soc;
+	int last_real_soc;
+	unsigned int high_soc_hold_cnt;
+	unsigned int zero_soc_cnt;
+	bool zero_soc_restarted;
+	unsigned long zero_soc_at;
 };
 
 static int cw_read_word(struct cw_battery *cw_bat, u8 reg, u16 *val)
@@ -174,7 +209,7 @@ static int cw_init(struct cw_battery *cw_bat)
 	if ((reg_val & CW2015_MASK_ATHD) != CW2015_ATHD(cw_bat->alert_level)) {
 		dev_dbg(cw_bat->dev, "Setting new alert level\n");
 		reg_val &= ~CW2015_MASK_ATHD;
-		reg_val |= ~CW2015_ATHD(cw_bat->alert_level);
+		reg_val |= CW2015_ATHD(cw_bat->alert_level);
 		ret = regmap_write(cw_bat->regmap, CW2015_REG_CONFIG, reg_val);
 		if (ret)
 			return ret;
@@ -209,7 +244,9 @@ static int cw_init(struct cw_battery *cw_bat)
 			return ret;
 		}
 
-		if (memcmp(bat_info, cw_bat->bat_profile, CW2015_SIZE_BATINFO)) {
+		/* with the HiBy corrections, the last byte is the charger-stop level */
+		if (memcmp(bat_info, cw_bat->bat_profile,
+			   CW2015_SIZE_BATINFO - cw_bat->hiby_soc)) {
 			dev_warn(cw_bat->dev, "Replacing stored battery profile\n");
 			ret = cw_update_profile(cw_bat);
 			if (ret)
@@ -248,6 +285,171 @@ static int cw_power_on_reset(struct cw_battery *cw_bat)
 	return 0;
 }
 
+static int cw_quick_start(struct cw_battery *cw_bat)
+{
+	int ret;
+
+	ret = regmap_write(cw_bat->regmap, CW2015_REG_MODE,
+			   CW2015_MODE_QUICK_START);
+	if (ret)
+		return ret;
+	msleep(100);
+	return regmap_write(cw_bat->regmap, CW2015_REG_MODE, CW2015_MODE_NORMAL);
+}
+
+static int cw_hiby_set_high_soc(struct cw_battery *cw_bat, u8 level, bool short_of_full)
+{
+	int ret;
+
+	if (cw_bat->high_soc == level && cw_bat->high_soc_short == short_of_full)
+		return 0;
+	ret = regmap_write(cw_bat->regmap, CW2015_REG_HIGH_SOC,
+			   (short_of_full ? CW2015_HIGH_SOC_SHORT : 0) | level);
+	if (ret)
+		return ret;
+	cw_bat->high_soc = level;
+	cw_bat->high_soc_short = short_of_full;
+	return 0;
+}
+
+/* The level to report, scaled to where charging last stopped. */
+static int cw_hiby_scale_soc(struct cw_battery *cw_bat, const u8 soc_reg[2])
+{
+	int full = cw_bat->high_soc_short && cw_bat->high_soc ? cw_bat->high_soc : 100;
+	int ui_100 = (soc_reg[0] << 8) + soc_reg[1];
+	int ui_soc = ui_100 * 100 / (full << 8);
+
+	if (ui_soc >= 100)
+		return 100;
+	if (cw_bat->soc_valid) {
+		/* away from the middle of a percent, a step of one is ignored */
+		int frac = ui_100 * 10000 / (full << 8) % 100;
+
+		if ((frac < 30 || frac > 70) && abs(ui_soc - cw_bat->soc) <= 1)
+			ui_soc = cw_bat->soc;
+	}
+	return ui_soc;
+}
+
+static int cw_hiby_get_soc(struct cw_battery *cw_bat)
+{
+	unsigned int poll = cw_bat->poll_interval_ms;
+	bool charging = cw_bat->charger_attached;
+	u8 soc_reg[2];
+	int real_soc, soc, ret;
+
+	ret = regmap_bulk_read(cw_bat->regmap, CW2015_REG_SOC, soc_reg, 2);
+	if (ret)
+		return ret;
+	real_soc = soc_reg[0];
+
+	if (real_soc > 100) {
+		dev_err(cw_bat->dev, "Invalid SoC %d%%\n", real_soc);
+		if (++cw_bat->read_errors > CW2015_BAT_SOC_ERROR_MS / poll) {
+			dev_warn(cw_bat->dev,
+				 "Too many invalid SoC reports, resetting gauge\n");
+			cw_power_on_reset(cw_bat);
+			cw_bat->read_errors = 0;
+		}
+		return cw_bat->soc;
+	}
+	cw_bat->read_errors = 0;
+
+	/* 0 % from a cell that is plainly not empty: quick start */
+	if (real_soc == 0 && cw_bat->voltage_mv >= CW2015_ZERO_SOC_MIN_MV) {
+		unsigned int need = charging ? CW2015_ZERO_SOC_CHG_MS : CW2015_ZERO_SOC_MS;
+
+		if (++cw_bat->zero_soc_cnt >= need / poll &&
+		    (!cw_bat->zero_soc_restarted ||
+		     time_after(jiffies, cw_bat->zero_soc_at +
+				msecs_to_jiffies(CW2015_ZERO_SOC_RETRY_MS)))) {
+			dev_warn(cw_bat->dev, "0%% at %d mV, quick start\n",
+				 cw_bat->voltage_mv);
+			cw_bat->zero_soc_cnt = 0;
+			cw_bat->zero_soc_restarted = true;
+			cw_bat->zero_soc_at = jiffies;
+			ret = cw_quick_start(cw_bat);
+			return ret ? ret : cw_bat->soc;
+		}
+	} else {
+		cw_bat->zero_soc_cnt = 0;
+	}
+
+	/* 0 % on a charger for half an hour resets the gauge */
+	if (charging && real_soc == 0) {
+		if (++cw_bat->charge_stuck_cnt > CW2015_CHARGING_ZERO_MS / poll) {
+			dev_warn(cw_bat->dev, "SoC stuck @0%%, resetting gauge\n");
+			cw_power_on_reset(cw_bat);
+			cw_bat->charge_stuck_cnt = 0;
+		}
+	} else {
+		cw_bat->charge_stuck_cnt = 0;
+	}
+
+	soc = cw_hiby_scale_soc(cw_bat, soc_reg);
+
+	/*
+	 * On a charger from 96 %: a level that holds for 7 minutes is where
+	 * charging stops; reaching 100 % clears it.
+	 */
+	if (charging && real_soc >= CW2015_HIGH_SOC_MIN) {
+		if (cw_bat->last_real_soc < real_soc) {
+			cw_bat->high_soc_hold_cnt = 0;
+		} else if (++cw_bat->high_soc_hold_cnt > CW2015_HIGH_SOC_HOLD_MS / poll) {
+			u8 level = max(real_soc, cw_bat->last_real_soc);
+
+			cw_bat->high_soc_hold_cnt = 0;
+			ret = cw_hiby_set_high_soc(cw_bat, level, level != 100);
+			if (ret)
+				return ret;
+		}
+		if (cw_bat->last_real_soc == 100) {
+			ret = cw_hiby_set_high_soc(cw_bat, 100, false);
+			if (ret)
+				return ret;
+		}
+	} else {
+		cw_bat->high_soc_hold_cnt = 0;
+	}
+
+	cw_bat->last_real_soc = real_soc;
+	cw_bat->soc_valid = true;
+	return soc;
+}
+
+/* The charger-stop level kept by an earlier boot, and the level now. */
+static int cw_hiby_init(struct cw_battery *cw_bat)
+{
+	unsigned int high;
+	u8 soc_reg[2];
+	int ret;
+
+	ret = regmap_read(cw_bat->regmap, CW2015_REG_HIGH_SOC, &high);
+	if (ret)
+		return ret;
+	if (cw_bat->bat_profile &&
+	    high == cw_bat->bat_profile[CW2015_SIZE_BATINFO - 1]) {
+		/* a fresh profile leaves its own last byte there */
+		cw_bat->high_soc = 0xff;
+		ret = cw_hiby_set_high_soc(cw_bat, CW2015_HIGH_SOC_FRESH, false);
+		if (ret)
+			return ret;
+	} else {
+		cw_bat->high_soc = high & CW2015_HIGH_SOC_MASK;
+		cw_bat->high_soc_short = !!(high & CW2015_HIGH_SOC_SHORT);
+	}
+
+	ret = regmap_bulk_read(cw_bat->regmap, CW2015_REG_SOC, soc_reg, 2);
+	if (ret)
+		return ret;
+	if (soc_reg[0] <= 100) {
+		cw_bat->last_real_soc = soc_reg[0];
+		cw_bat->soc = cw_hiby_scale_soc(cw_bat, soc_reg);
+		cw_bat->soc_valid = true;
+	}
+	return 0;
+}
+
 #define HYSTERESIS(current, previous, up, down) \
 	(((current) < (previous) + (up)) && ((current) > (previous) - (down)))
 
@@ -255,6 +457,9 @@ static int cw_get_soc(struct cw_battery *cw_bat)
 {
 	unsigned int soc;
 	int ret;
+
+	if (cw_bat->hiby_soc)
+		return cw_hiby_get_soc(cw_bat);
 
 	ret = regmap_read(cw_bat->regmap, CW2015_REG_SOC, &soc);
 	if (ret)
@@ -593,6 +798,10 @@ static int cw2015_parse_properties(struct cw_battery *cw_bat)
 		dev_dbg(cw_bat->dev, "Using default poll interval\n");
 		cw_bat->poll_interval_ms = CW2015_DEFAULT_POLL_INTERVAL_MS;
 	}
+	if (!cw_bat->poll_interval_ms)
+		cw_bat->poll_interval_ms = CW2015_DEFAULT_POLL_INTERVAL_MS;
+
+	cw_bat->hiby_soc = device_property_read_bool(dev, "hiby,soc-corrections");
 
 	return 0;
 }
@@ -671,6 +880,14 @@ static int cw_bat_probe(struct i2c_client *client)
 	if (ret) {
 		dev_err(cw_bat->dev, "Init failed: %d\n", ret);
 		return ret;
+	}
+
+	if (cw_bat->hiby_soc) {
+		ret = cw_hiby_init(cw_bat);
+		if (ret) {
+			dev_err(cw_bat->dev, "Charger-stop level: %d\n", ret);
+			return ret;
+		}
 	}
 
 	psy_cfg.drv_data = cw_bat;

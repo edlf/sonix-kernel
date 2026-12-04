@@ -705,8 +705,11 @@ static enum power_supply_property axp2101_ac_props[] = {
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 };
 
+// "usb" and "ac" supply both batteries: the fuel gauge's status (Charging,
+// Full) comes from their online state, as the 4.4 cw2015 driver did.
 static char *axp2101_supplied_to[] = {
 	"axp_battery",
+	"cw2015-battery",
 };
 
 static int axp_bat_get_property(struct power_supply *psy, enum power_supply_property psp,

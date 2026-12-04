@@ -283,6 +283,28 @@ static void ingenic_mmc_command_done(struct ingenic_mmc_host *host, struct mmc_c
 	clear_msc_irq(host, IFLG_END_CMD_RES);
 }
 
+/*
+ * The scatterlist stays mapped while the DMA runs: unmapping it is what
+ * invalidates the cache over the read buffer once the data has landed.
+ */
+static void ingenic_mmc_unmap_data(struct ingenic_mmc_host *host)
+{
+	struct mmc_data *data = host->mrq ? host->mrq->data : NULL;
+
+	if (!host->dma_mapped || !data)
+		return;
+	dma_unmap_sg(host->dev, data->sg, data->sg_len,
+	             data->flags & MMC_DATA_WRITE
+	             ? DMA_TO_DEVICE : DMA_FROM_DEVICE);
+	host->dma_mapped = false;
+}
+
+static void ingenic_mmc_request_done(struct ingenic_mmc_host *host)
+{
+	ingenic_mmc_unmap_data(host);
+	mmc_request_done(host->mmc, host->mrq);
+}
+
 static void ingenic_mmc_data_done(struct ingenic_mmc_host *host)
 {
 	struct mmc_data *data = host->data;
@@ -296,7 +318,7 @@ static void ingenic_mmc_data_done(struct ingenic_mmc_host *host)
 	}
 
 	del_timer_sync(&host->request_timer);
-	mmc_request_done(host->mmc, host->mrq);
+	ingenic_mmc_request_done(host);
 }
 
 /*------------------------End functional functions-------------------------*/
@@ -336,7 +358,7 @@ start:
 		if (!data) {
 			host->state = STATE_IDLE;
 			del_timer_sync(&host->request_timer);
-			mmc_request_done(host->mmc, host->mrq);
+			ingenic_mmc_request_done(host);
 			break;
 		}
 		host->state = STATE_WAITING_DATA;
@@ -401,7 +423,7 @@ start:
 		}
 		del_timer_sync(&host->request_timer);
 		host->state = STATE_IDLE;
-		mmc_request_done(host->mmc, host->mrq);
+		ingenic_mmc_request_done(host);
 		break;
 	}
 
@@ -458,7 +480,7 @@ start:
 			host->data->bytes_xfered = 0;
 			del_timer_sync(&host->request_timer);
 			host->state = STATE_IDLE;
-			mmc_request_done(host->mmc, host->mrq);
+			ingenic_mmc_request_done(host);
 			goto out;
 		}
 		host->state = STATE_ERROR;
@@ -543,9 +565,7 @@ static void ingenic_mmc_submit_dma(struct ingenic_mmc_host *host, struct mmc_dat
 		}
 	}
 
-	dma_unmap_sg(host->dev, data->sg, data->sg_len,
-	             data->flags & MMC_DATA_WRITE
-	             ? DMA_TO_DEVICE : DMA_FROM_DEVICE);
+	host->dma_mapped = true;
 
 	dhd->dma_desc->dcmd |= DMACMD_ENDI;
 	dhd->dma_desc->dcmd &= ~DMACMD_LINK;
@@ -781,7 +801,7 @@ static void ingenic_mmc_data_start(struct ingenic_mmc_host *host, struct mmc_dat
 		if (!(host->pdata->pio_mode)) {
 			disable_pio_mode(host);
 		}
-		mmc_request_done(host->mmc, host->mrq);
+		ingenic_mmc_request_done(host);
 	} else {
 		ingenic_mmc_dma_start(host, data);
 	}
@@ -823,13 +843,13 @@ static void ingenic_mmc_command_start(struct ingenic_mmc_host *host, struct mmc_
 		if (wait_cmd_response(host) < 0) {
 			cmd->error = -ETIMEDOUT;
 			del_timer_sync(&host->request_timer);
-			mmc_request_done(host->mmc, host->mrq);
+			ingenic_mmc_request_done(host);
 			return;
 		}
 		ingenic_mmc_command_done(host, host->cmd);
 		if (!host->data) {
 			del_timer_sync(&host->request_timer);
-			mmc_request_done(host->mmc, host->mrq);
+			ingenic_mmc_request_done(host);
 		}
 	}
 }
@@ -945,7 +965,7 @@ static void ingenic_mmc_request_timeout(struct timer_list *t)
 		}
 		host->cmd->error = -ENOMEDIUM;
 		host->state = STATE_IDLE;
-		mmc_request_done(host->mmc, host->mrq);
+		ingenic_mmc_request_done(host);
 	}
 }
 
@@ -1015,7 +1035,7 @@ static void ingenic_mmc_detect(struct timer_list *t)
 					ingenic_mmc_stop_dma(host);
 				}
 				del_timer_sync(&host->request_timer);
-				mmc_request_done(host->mmc, host->mrq);
+				ingenic_mmc_request_done(host);
 				host->state = STATE_IDLE;
 			}
 			mmc_detect_change(host->mmc, 0);

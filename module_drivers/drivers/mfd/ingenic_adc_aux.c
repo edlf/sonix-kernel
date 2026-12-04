@@ -107,10 +107,14 @@ static irqreturn_t ingenic_ingenic_adc_aux_irq_handler(int irq, void *devid)
 	return IRQ_HANDLED;
 }
 
+static void sadc_power_off_work(struct work_struct *work);
+static struct delayed_work sadc_off_work;
+
 static int ingenic_adc_aux_suspend(struct platform_device *pdev, pm_message_t state)
 {
-	//struct ingenic_adc_aux *adc_aux = platform_get_drvdata(pdev);
-	//adc_aux->cell->disable(pdev);
+	/* an idle converter goes off now, not after the suspend */
+	if (cancel_delayed_work_sync(&sadc_off_work))
+		sadc_power_off_work(NULL);
 	return 0;
 }
 
@@ -169,30 +173,56 @@ restart:
 /*
  * The SADC's power bit is shared by every channel: one count for the misc
  * devices and ingenic_adc_aux_read_mv() together.
+ *
+ * The keys, the jack switch and the headset remote each read every 10 to
+ * 200 ms. Powering the converter up (with its 2 ms settling) and down again
+ * for every one of those readings costs time and can skew the first reading
+ * after power-up, so it stays on until SADC_IDLE_OFF_MS without a reading,
+ * as 4.4's soc_adc kept it on while any user held it. System suspend powers
+ * it down at once.
  */
-static atomic_t sadc_power_ref = ATOMIC_INIT(0);
+#define SADC_POWER_OFF		BIT(15)
+#define SADC_IDLE_OFF_MS	1000
+
+static DEFINE_MUTEX(sadc_power_lock);
+static unsigned int sadc_power_ref;
+static bool sadc_powered;
+static struct device *sadc_dev;		/* the SADC core, which owns ADENA */
+
+static void sadc_power_set(bool on)
+{
+	/* under the core's lock: the channel enable bits share the register */
+	adc_write_reg(sadc_dev, 0x00, SADC_POWER_OFF, on ? 0 : SADC_POWER_OFF);
+	sadc_powered = on;
+	if (on)
+		msleep(2);
+}
+
+static void sadc_power_off_work(struct work_struct *work)
+{
+	mutex_lock(&sadc_power_lock);
+	if (!sadc_power_ref && sadc_powered)
+		sadc_power_set(false);
+	mutex_unlock(&sadc_power_lock);
+}
+static DECLARE_DELAYED_WORK(sadc_off_work, sadc_power_off_work);
 
 static void sadc_power_get(void)
 {
-	uint16_t val;
-
-	if (atomic_inc_return(&sadc_power_ref) == 1) {
-		val = *(volatile unsigned int *)(SADC_ENA);
-		val &= ~BIT(15);
-		*(volatile unsigned int *)(SADC_ENA) = val; //power on sadc.
-		msleep(2);
-	}
+	mutex_lock(&sadc_power_lock);
+	cancel_delayed_work(&sadc_off_work);
+	if (!sadc_power_ref++ && !sadc_powered)
+		sadc_power_set(true);
+	mutex_unlock(&sadc_power_lock);
 }
 
 static void sadc_power_put(void)
 {
-	uint16_t val;
-
-	if (atomic_dec_return(&sadc_power_ref) == 0) {
-		val = *(volatile unsigned int *)(SADC_ENA);
-		val |= BIT(15);
-		*(volatile unsigned int *)(SADC_ENA) = val; //power down sadc.
-	}
+	mutex_lock(&sadc_power_lock);
+	if (!--sadc_power_ref)
+		mod_delayed_work(system_wq, &sadc_off_work,
+				 msecs_to_jiffies(SADC_IDLE_OFF_MS));
+	mutex_unlock(&sadc_power_lock);
 }
 
 int ingenic_adc_aux_open(struct inode *inode, struct file *filp)
@@ -351,6 +381,7 @@ static int ingenic_adc_aux_probe(struct platform_device *pdev)
 
 	ingenic_adc_aux->mfd = adc;
 	ingenic_adc_aux->pdev = pdev;
+	sadc_dev = pdev->dev.parent;
 	ingenic_adc_aux->mdev.minor = MISC_DYNAMIC_MINOR;
 	sprintf(aux_name, "ingenic_adc_aux_%d", pdev->id);
 	ingenic_adc_aux->mdev.name = aux_name;

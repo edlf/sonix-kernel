@@ -137,6 +137,7 @@ struct ingenic_mmc_host {
 	unsigned int                 double_enter;
 	int                          timeout_cnt;
 	int                          irq;
+	bool                         dma_mapped;
 };
 
 struct ingenic_mmc_priv {

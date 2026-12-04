@@ -172,6 +172,7 @@ struct dpu_ctrl {
 	struct rot_cfg rot_cfg;
 	struct dmmu_mm_notifier dmn;
 	int blank;
+	int rdma_start_frame;	/* where dpu_ctrl_rdma_start() starts */
 	int lcd_type;
 	struct work_struct dsi_work;
 };

@@ -66,6 +66,7 @@ struct hiby_panel {
 	struct lcd_panel lcd_panel;
 	struct mutex lock;
 	int power;			/* FB_BLANK_* */
+	int power_at_suspend;
 	unsigned long off_since;	/* jiffies */
 };
 
@@ -753,6 +754,8 @@ static int hiby_panel_suspend(struct device *dev)
 {
 	struct hiby_panel *p = dev_get_drvdata(dev);
 
+	/* a panel the framebuffer blanked stays off across the suspend */
+	p->power_at_suspend = p->power;
 	return hiby_panel_set_power(p->lcd, FB_BLANK_POWERDOWN);
 }
 
@@ -760,7 +763,7 @@ static int hiby_panel_resume(struct device *dev)
 {
 	struct hiby_panel *p = dev_get_drvdata(dev);
 
-	return hiby_panel_set_power(p->lcd, FB_BLANK_UNBLANK);
+	return hiby_panel_set_power(p->lcd, p->power_at_suspend);
 }
 
 static DEFINE_SIMPLE_DEV_PM_OPS(hiby_panel_pm_ops, hiby_panel_suspend,

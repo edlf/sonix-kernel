@@ -1215,10 +1215,81 @@ static int goodix_exit_doze(struct goodix_ts_data *ts)
 	return error;
 }
 
-/* Called with gesture_lock held: dozes exactly when switched on and blank. */
+/*
+ * Called with gesture_lock held. Screen off without gesture wake, as
+ * gt9xx_touch did on 4.4: no IRQ, INT and reset low, supplies off, so the
+ * controller neither scans nor interrupts.
+ */
+static void goodix_power_off(struct goodix_ts_data *ts)
+{
+	if (ts->powered_off)
+		return;
+
+	goodix_free_irq(ts);
+	WRITE_ONCE(ts->dozing, false);
+	goodix_irq_direction_output(ts, 0);
+	gpiod_direction_output(ts->gpiod_rst, 0);
+	regulator_disable(ts->vddio);
+	regulator_disable(ts->avdd28);
+	ts->powered_off = true;
+	dev_dbg(&ts->client->dev, "powered off\n");
+}
+
+/* Called with gesture_lock held: supplies on, reset, config, IRQ. */
+static int goodix_power_on(struct goodix_ts_data *ts)
+{
+	u8 config_ver;
+	int retry, error;
+
+	if (!ts->powered_off)
+		return 0;
+
+	error = regulator_enable(ts->avdd28);
+	if (error)
+		goto err;
+	error = regulator_enable(ts->vddio);
+	if (error) {
+		regulator_disable(ts->avdd28);
+		goto err;
+	}
+	ts->powered_off = false;
+
+	for (retry = 0; retry < 10; retry++) {
+		error = goodix_reset(ts);
+		if (!error)
+			error = goodix_i2c_read(ts->client, ts->chip->config_addr,
+						&config_ver, 1);
+		if (!error)
+			break;
+		msleep(20);
+	}
+	if (error)
+		dev_err(&ts->client->dev, "cannot power on: %d\n", error);
+	else if (config_ver != ts->config[0])
+		goodix_send_cfg(ts, ts->config, ts->chip->config_len);
+
+	error = goodix_request_irq(ts);
+	if (error)
+		dev_err(&ts->client->dev, "request IRQ failed: %d\n", error);
+	return error;
+err:
+	dev_err(&ts->client->dev, "cannot enable supplies: %d\n", error);
+	return error;
+}
+
+/*
+ * Called with gesture_lock held. Screen on: running. Screen off: dozing when
+ * gesture wake is switched on, else powered off.
+ */
 static void goodix_gesture_apply(struct goodix_ts_data *ts)
 {
-	if (ts->gesture_sw && ts->blanked)
+	if (ts->blanked && !ts->gesture_sw) {
+		goodix_power_off(ts);
+		return;
+	}
+	if (goodix_power_on(ts))
+		return;
+	if (ts->blanked)
 		goodix_enter_doze(ts);
 	else
 		goodix_exit_doze(ts);
@@ -1503,6 +1574,8 @@ static void goodix_disable_regulators(void *arg)
 {
 	struct goodix_ts_data *ts = arg;
 
+	if (ts->powered_off)
+		return;
 	regulator_disable(ts->vddio);
 	regulator_disable(ts->avdd28);
 }
@@ -1639,7 +1712,8 @@ static int goodix_suspend(struct device *dev)
 	if (ts->gesture_wake) {
 		mutex_lock(&ts->gesture_lock);
 		ts->doze_irq_wake = ts->dozing && !enable_irq_wake(client->irq);
-		error = ts->dozing;
+		/* dozing, or powered off with the screen: nothing to do */
+		error = ts->dozing || ts->powered_off;
 		mutex_unlock(&ts->gesture_lock);
 		if (error)
 			return 0;
@@ -1697,7 +1771,7 @@ static int goodix_resume(struct device *dev)
 		if (ts->doze_irq_wake)
 			disable_irq_wake(client->irq);
 		ts->doze_irq_wake = false;
-		dozing = ts->dozing;
+		dozing = ts->dozing || ts->powered_off;
 		mutex_unlock(&ts->gesture_lock);
 		if (dozing)
 			return 0;

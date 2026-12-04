@@ -890,6 +890,13 @@ static int ingenicfb_pan_display(struct fb_var_screeninfo *var, struct fb_info *
 #ifdef CONFIG_FB_USING_CACHABLE
 	dma_cache_wback_inv(fbdev->vidmem[next_frm], var->yres * var->xres);
 #endif
+	dctrl->rdma_start_frame = next_frm;
+	/*
+	 * Blanked, the controller's clocks are off: the frame is only noted,
+	 * and the scan-out starts on it at unblank (soc_fb returned -EBUSY).
+	 */
+	if (dctrl->blank)
+		return 0;
 #ifdef CONFIG_FB_INGENIC_SOC_FB_COMPAT
 	/* The frame's last pixels out of the write buffer, as soc_fb's iob(). */
 	wmb();
@@ -915,8 +922,7 @@ static int ingenicfb_pan_display(struct fb_var_screeninfo *var, struct fb_info *
 	 * sleeper to its timeout: every pan would take PAN_WAIT_MS. A signal
 	 * only ends the wait early; the frame is queued either way.
 	 */
-	if (!dctrl->blank &&
-	    !wait_event_interruptible_timeout(fbdev->vsync_wq,
+	if (!wait_event_interruptible_timeout(fbdev->vsync_wq,
 	                                      READ_ONCE(fbdev->frame_starts) != starts &&
 	                                      dpu_ctrl_rdma_frame_taken(dctrl, next_frm),
 	                                      msecs_to_jiffies(PAN_WAIT_MS)))
@@ -950,15 +956,18 @@ static int ingenicfb_do_suspend(struct ingenicfb_device *fbdev)
 static int ingenicfb_blank(int blank_mode, struct fb_info *info)
 {
 	struct ingenicfb_device *fbdev = info->par;
-	int ret = 0;
+	bool off = blank_mode != FB_BLANK_UNBLANK;
 
-	if (blank_mode == FB_BLANK_UNBLANK) {
-		ret = ingenicfb_do_resume(fbdev);
-	} else {
-		ret = ingenicfb_do_suspend(fbdev);
-	}
+	/*
+	 * Only a change of state: the clocks are enabled once per unblank, and
+	 * a repeated unblank would restart the scan-out mid-frame (soc_fb's
+	 * par->enabled). The fb notifiers still run, and the panel and the
+	 * backlight keep their own state.
+	 */
+	if (off == !!fbdev->dctrl.blank)
+		return 0;
 
-	return ret;
+	return off ? ingenicfb_do_suspend(fbdev) : ingenicfb_do_resume(fbdev);
 }
 
 static int ingenicfb_open(struct fb_info *info, int user)
@@ -1602,8 +1611,12 @@ static int ingenicfb_suspend(struct device *dev)
 {
 	struct platform_device *pdev = to_platform_device(dev);
 	struct ingenicfb_device *fbdev = platform_get_drvdata(pdev);
+
+	/* a screen the user turned off stays off across the suspend */
 	if (!IS_ERR_OR_NULL(fbdev)) {
-		fb_blank(fbdev->fb, FB_BLANK_POWERDOWN);
+		fbdev->blank_at_suspend = fbdev->dctrl.blank;
+		if (!fbdev->blank_at_suspend)
+			fb_blank(fbdev->fb, FB_BLANK_POWERDOWN);
 	}
 
 	return 0;
@@ -1614,7 +1627,7 @@ static int ingenicfb_resume(struct device *dev)
 	struct platform_device *pdev = to_platform_device(dev);
 	struct ingenicfb_device *fbdev = platform_get_drvdata(pdev);
 
-	if (!IS_ERR_OR_NULL(fbdev)) {
+	if (!IS_ERR_OR_NULL(fbdev) && !fbdev->blank_at_suspend) {
 		fb_blank(fbdev->fb, FB_BLANK_UNBLANK);
 	}
 
