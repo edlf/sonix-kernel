@@ -85,6 +85,9 @@ struct ingenicfb_device {
 	size_t frm_size;
 
 	wait_queue_head_t vsync_wq;
+#ifdef CONFIG_FB_INGENIC_SOC_FB_COMPAT
+	unsigned int frame_starts;      /* DC_SRD_START interrupts, for the pan */
+#endif
 	unsigned int vsync_skip_map;    /* 10 bits width */
 	int vsync_skip_ratio;
 

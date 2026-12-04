@@ -352,6 +352,10 @@ fail_attach:
 #endif
 
 #define DPU_WAIT_IRQ_TIME 8000
+#ifdef CONFIG_FB_INGENIC_SOC_FB_COMPAT
+/* How long a pan waits for its frame: three frames at 62 Hz. */
+#define PAN_WAIT_MS 50
+#endif
 static int ingenicfb_ioctl(struct fb_info *info, unsigned int cmd, unsigned long arg)
 {
 	void __user *argp = (void __user *)arg;
@@ -557,10 +561,21 @@ int ingenicfb_mmap(struct fb_info *info, struct vm_area_struct *vma)
 	vma->vm_pgoff = off >> PAGE_SHIFT;
 	vm_flags_set(vma, VM_IO);
 	pgprot_val(vma->vm_page_prot) &= ~_CACHE_MASK;
-	/* Write-Acceleration */
 #ifdef CONFIG_FB_USING_CACHABLE
 	pgprot_val(vma->vm_page_prot) |= _CACHE_CACHABLE_NONCOHERENT;
+#elif defined(CONFIG_FB_INGENIC_SOC_FB_COMPAT) && defined(_CACHE_CACHABLE_WT_WA)
+	/*
+	 * Cacheable write-through, as HiBy's soc_fb maps it on 4.4: writes
+	 * reach memory at once, where the DPU reads them, and reads come from
+	 * the cache. A program that draws in place (LVGL blends against what
+	 * is already there, and copies between the pages) reads the
+	 * framebuffer as much as it writes it, and with _CACHE_CACHABLE_WA
+	 * (uncached accelerated on XBurst) every one of those reads goes to
+	 * DRAM.
+	 */
+	pgprot_val(vma->vm_page_prot) |= _CACHE_CACHABLE_WT_WA;
 #else
+	/* Write-Acceleration */
 	pgprot_val(vma->vm_page_prot) |= _CACHE_CACHABLE_WA;
 #endif
 	if (io_remap_pfn_range(vma, vma->vm_start, off >> PAGE_SHIFT,
@@ -575,6 +590,9 @@ static void ingenicfb_set_vsync_value(void *data)
 {
 	struct ingenicfb_device *fbdev = (struct ingenicfb_device *)data;
 
+#ifdef CONFIG_FB_INGENIC_SOC_FB_COMPAT
+	WRITE_ONCE(fbdev->frame_starts, fbdev->frame_starts + 1);
+#endif
 	fbdev->vsync_skip_map = (fbdev->vsync_skip_map >> 1 |
 	                         fbdev->vsync_skip_map << 9) & 0x3ff;
 	if (likely(fbdev->vsync_skip_map & 0x1)) {
@@ -855,6 +873,9 @@ static int ingenicfb_pan_display(struct fb_var_screeninfo *var, struct fb_info *
 {
 	struct ingenicfb_device *fbdev = info->par;
 	struct dpu_ctrl *dctrl = &fbdev->dctrl;
+#ifdef CONFIG_FB_INGENIC_SOC_FB_COMPAT
+	unsigned int starts;
+#endif
 	int next_frm;
 
 	if (var->xoffset - info->var.xoffset) {
@@ -869,7 +890,38 @@ static int ingenicfb_pan_display(struct fb_var_screeninfo *var, struct fb_info *
 #ifdef CONFIG_FB_USING_CACHABLE
 	dma_cache_wback_inv(fbdev->vidmem[next_frm], var->yres * var->xres);
 #endif
+#ifdef CONFIG_FB_INGENIC_SOC_FB_COMPAT
+	/* The frame's last pixels out of the write buffer, as soc_fb's iob(). */
+	wmb();
+	starts = READ_ONCE(fbdev->frame_starts);
+#endif
 	dpu_ctrl_rdma_change(dctrl, next_frm);
+
+#ifdef CONFIG_FB_INGENIC_SOC_FB_COMPAT
+	/*
+	 * Return once the DPU reads the new frame, as soc_fb does on 4.4
+	 * (pan_display_sync=1). The caller then draws into the other one,
+	 * which until this moment was still on the screen; and a second pan
+	 * cannot come before the first has been taken.
+	 *
+	 * The DPU takes the new descriptor where a frame ends, and
+	 * DC_RDMA_CHAIN_SITE alone cannot tell that this has happened: it
+	 * can name the new descriptor before the frame on the screen is
+	 * over. So a frame must also have started since the change, the
+	 * interrupt soc_fb waits for.
+	 *
+	 * Interruptible, because ingenicfb_set_vsync_value() wakes vsync_wq
+	 * with wake_up_interruptible(), which leaves an uninterruptible
+	 * sleeper to its timeout: every pan would take PAN_WAIT_MS. A signal
+	 * only ends the wait early; the frame is queued either way.
+	 */
+	if (!dctrl->blank &&
+	    !wait_event_interruptible_timeout(fbdev->vsync_wq,
+	                                      READ_ONCE(fbdev->frame_starts) != starts &&
+	                                      dpu_ctrl_rdma_frame_taken(dctrl, next_frm),
+	                                      msecs_to_jiffies(PAN_WAIT_MS)))
+		dev_warn_ratelimited(info->dev, "frame %d not taken in %d ms\n", next_frm, PAN_WAIT_MS);
+#endif
 
 	return 0;
 }
@@ -1350,8 +1402,22 @@ static int ingenicfb_do_probe(struct platform_device *pdev, struct lcd_panel *pa
 	fb->var.width = panel->width;
 	fb->var.height = panel->height;
 
-	/*默认使用第一个colormode. */
 	fbdev->color_mode = &ingenicfb_colormodes[0];
+#ifdef CONFIG_FB_INGENIC_SOC_FB_COMPAT
+	/*
+	 * Start in RGB565, as HiBy's soc_fb does on 4.4. Sonix Player draws
+	 * in place, with page flipping, only on a 16-bit framebuffer, and
+	 * takes the depth it finds: started in the first mode (rgb888), it
+	 * falls back to a single buffer it copies into, at twice the
+	 * memory traffic. FBIOPUT_VSCREENINFO can still choose any mode.
+	 */
+	for (i = 0; i < ARRAY_SIZE(ingenicfb_colormodes); i++) {
+		if (ingenicfb_colormodes[i].mode == RDMA_CHAIN_CFG_FORMAT_565) {
+			fbdev->color_mode = &ingenicfb_colormodes[i];
+			break;
+		}
+	}
+#endif
 	ingenicfb_videomode_to_var(&fb->var, fbdev->active_video_mode);
 	ingenicfb_colormode_to_var(&fb->var, fbdev->color_mode);
 

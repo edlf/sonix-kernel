@@ -1367,7 +1367,7 @@ int dpu_ctrl_rdma_change(struct dpu_ctrl *dctrl, int frame)
 	/*如果此时正处于直通显示, 需要停止直通，切换到rdma通道.*/
 
 	if (reg_read(dctrl, DC_RDMA_CHAIN_SITE) != dctrl->sreadesc_phys[dctrl->rdma_last_frame]) {
-		dev_warn(dctrl->dev, "[rdma] last frame [%d] still in changing!\n", dctrl->rdma_changing_frame);
+		dev_warn_ratelimited(dctrl->dev, "[rdma] last frame [%d] still in changing!\n", dctrl->rdma_changing_frame);
 #ifdef CONFIG_MMU_NOTIFIER
 		dctrl_tlb_invalidate_ch(dctrl, DC_ALL_INVLD);
 #endif
@@ -1377,6 +1377,17 @@ int dpu_ctrl_rdma_change(struct dpu_ctrl *dctrl, int frame)
 	dctrl->rdma_last_frame = frame;
 
 	return 0;
+}
+
+/*
+ * Whether the RDMA has moved to the frame dpu_ctrl_rdma_change() asked for.
+ * Each frame's descriptor chains to itself, so the switch happens when one
+ * frame of the old descriptor ends and the next begins, and DC_SRD_START,
+ * which wakes the framebuffer's vsync_wq, comes with it.
+ */
+bool dpu_ctrl_rdma_frame_taken(struct dpu_ctrl *dctrl, int frame)
+{
+	return reg_read(dctrl, DC_RDMA_CHAIN_SITE) == dctrl->sreadesc_phys[frame];
 }
 
 int dpu_ctrl_rdma_start(struct dpu_ctrl *dctrl)

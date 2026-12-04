@@ -34,6 +34,25 @@ config FB_INGENIC_NR_LAYERS
 	depends on FB_INGENIC
 	default 4
 
+config FB_INGENIC_SOC_FB_COMPAT
+	bool "Behave like HiBy's soc_fb (the 4.4 framebuffer)"
+	depends on FB_INGENIC
+	default n
+	help
+	  Makes the framebuffer behave as HiBy's soc_fb module does under
+	  the 4.4 kernel, which programs that draw in place, with page
+	  flipping, rely on (Sonix Player on the HiBy R1 and R3 Pro II):
+
+	  - the frames are mapped cacheable write-through to user space,
+	    not uncached-accelerated, so that reading them back is fast;
+	  - the framebuffer starts in RGB565, not in the first colour mode
+	    (RGB888);
+	  - FBIOPAN_DISPLAY returns once the controller reads the new
+	    frame, so the caller can draw into the other one at once
+	    without tearing.
+
+	  If unsure, say N.
+
 config FB_INGENIC_DUMP
         bool "fb test for displaying color bar"
         depends on FB_INGENIC

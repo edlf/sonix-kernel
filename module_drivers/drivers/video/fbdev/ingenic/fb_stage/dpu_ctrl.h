@@ -188,6 +188,7 @@ int dpu_ctrl_rdma_setup(struct dpu_ctrl *dctrl, struct rdma_setup_info *rdma_inf
 int dpu_ctrl_rdma_start(struct dpu_ctrl *dctrl);
 int dpu_ctrl_rdma_stop(struct dpu_ctrl *dctrl, enum stop_mode mode);
 int dpu_ctrl_rdma_change(struct dpu_ctrl *dctrl, int frame);
+bool dpu_ctrl_rdma_frame_taken(struct dpu_ctrl *dctrl, int frame);
 
 int dpu_ctrl_comp_setup(struct dpu_ctrl *dctrl, struct comp_setup_info *comp_info);
 int dpu_ctrl_comp_start(struct dpu_ctrl *dctrl, int block);
