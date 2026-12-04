@@ -54,6 +54,8 @@
 
 #define RECOVERY_SIGNATURE  (0x001a1a)
 #define REBOOT_SIGNATURE    (0x003535)
+/* Read by the SPL (U-Boot, board/hiby/x1600/spl.c): U-Boot's fastboot, once */
+#define BOOTLOADER_SIGNATURE (0x000666)
 #define UNMSAK_SIGNATURE    (0x7c0000)//do not use these bits
 
 static void wdt_start_count(int msecs)
@@ -149,12 +151,20 @@ void jz_hibernate(void)
 
 void jz_wdt_restart(char *command)
 {
+	unsigned int signature = 0;
+
 	printk("Restarting after 4 ms\n");
-	if ((command != NULL) && !strcmp(command, "recovery")) {
-		while (cpm_inl(CPM_CPSPR) != RECOVERY_SIGNATURE) {
-			printk("set RECOVERY_SIGNATURE\n");
+	if (command != NULL && !strcmp(command, "recovery"))
+		signature = RECOVERY_SIGNATURE;
+	/* "reboot bootloader" (adb, busybox) and "fastboot": U-Boot's fastboot */
+	else if (command != NULL && (!strcmp(command, "bootloader") || !strcmp(command, "fastboot")))
+		signature = BOOTLOADER_SIGNATURE;
+
+	if (signature) {
+		while (cpm_inl(CPM_CPSPR) != signature) {
+			printk("set boot signature %#x\n", signature);
 			cpm_outl(0x5a5a, CPM_CPSPPR);
-			cpm_outl(RECOVERY_SIGNATURE, CPM_CPSPR);
+			cpm_outl(signature, CPM_CPSPR);
 			cpm_outl(0x0, CPM_CPSPPR);
 			udelay(100);
 		}
@@ -219,7 +229,9 @@ void jz_hibernate_restart(char *command)
 {
 	local_irq_disable();
 
-	if ((command != NULL) && !strcmp(command, "recovery")) {
+	/* A boot request lives in the CPM scratchpad, which a warm reset keeps */
+	if (command != NULL && (!strcmp(command, "recovery") || !strcmp(command, "bootloader") ||
+				!strcmp(command, "fastboot"))) {
 		jz_wdt_restart(command);
 	}
 
@@ -247,7 +259,7 @@ struct wdt_reset {
 };
 
 /* ============================reset proc=================================== */
-static char *reset_command[] = {"wdt", "hibernate", "recovery", "poweroff"};
+static char *reset_command[] = {"wdt", "hibernate", "recovery", "poweroff", "bootloader"};
 
 static int reset_show(struct seq_file *filq, void *v)
 {
@@ -293,6 +305,9 @@ static int reset_write(struct file *file, const char __user *buffer,
 			break;
 		case 3:
 			jz_hibernate();
+			break;
+		case 4:
+			jz_wdt_restart("bootloader");
 			break;
 		default:
 			printk("not support command %d\n", i);
