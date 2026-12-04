@@ -970,7 +970,8 @@ static int get_pin_status(struct gpio_desc *gd)
 		return PTR_ERR(gd);
 	}
 
-	return gpiod_get_raw_value(gd);
+	/* logical value, so an active-low card detect reads 1 with a card in */
+	return gpiod_get_value(gd);
 }
 
 static void set_pin_status(struct gpio_desc *gd, int enable)

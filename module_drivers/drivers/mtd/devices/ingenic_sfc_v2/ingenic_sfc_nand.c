@@ -1094,7 +1094,7 @@ failed:
 	return ret;
 }
 
-static int32_t write_fmw(struct mtd_info *mtd,
+static int32_t __maybe_unused write_fmw(struct mtd_info *mtd,
                          const uint8_t *buf, loff_t offset, size_t len, size_t part_size)
 {
 	uint8_t i;

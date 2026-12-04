@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * HiBy R3 Pro II (Ingenic X1600E, SPI NAND).
+ *
+ * The board facts come from the stock firmware's /module_driver/*.sh (the
+ * parameters HiBy's closed modules were loaded with) and from the R3 Pro II
+ * device tree of the mainline U-Boot port (uboot/arch/mips/dts/
+ * hiby-r3proii.dts). None of it is checked on an R3 Pro II yet.
+ *
+ * Nodes are only given to parts that have a driver in this tree. What has
+ * none yet is described in comments, so the pins are not lost:
+ *   - AXP2101 PMIC on i2c0 at 0x34, IRQ on PB23: no driver. Regulators the
+ *     stock system switches on its own: bldo1/bldo2 (LCD vcc/vccio, 2.8 V),
+ *     aldo2 (touch), aldo4 (headset remote). U-Boot leaves bldo1/2 on.
+ *   - MP2731 charger on i2c0 at 0x4b, IRQ PC01: no driver. Its OTG boost is
+ *     switched by PF10 (reg_otg_vbus below).
+ *   - AW95016 GPIO expander on i2c0 at 0x20, IRQ PA08, reset PA09: no driver.
+ *   - SGM31324 LED driver on i2c0 at 0x30, white LED on PF11: no driver.
+ *   - LCD: ST7701S SBTC033001 panel (480x720 RGB, 3-wire SPI on PA00/PA01,
+ *     CS PB04, reset PB05): no panel driver for the DPU.
+ *   - Key ladder on SADC channel 0 (play 0 mV, vol- 1115 mV, vol+ 1700 mV,
+ *     next 2200 mV, idle 3300 mV), headset detect on channel 1, headset
+ *     remote on channel 2: the X1600 SADC has no IIO driver here, so no
+ *     adc-keys.
+ *   - Balanced output detect on PC24, high when plugged (sa_sound_switch).
+ *   - HBC3000 (HiBy's audio chip, sa_sound_hbc3000): power PF15, loaded
+ *     over its JTAG pins PA28 TMS, PA29 TDO, PA30 TDI, PA31 TCK: no driver.
+ *   - The sound card: two CS43198 (right 0x30, left 0x33) on I2S, AIC clock
+ *     and frame master (x1600_hiby_r3proii_sound_card.c). The codecs are
+ *     described below; the machine driver is missing.
+ *   - USB ID: fusb302b_add drives PB24 as the controller's ID input from
+ *     the Type-C role. No role switch is wired to the DWC2 here.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/usb/pd.h>
+#include "x1600.dtsi"
+
+/ {
+	model = "HiBy R3 Pro II";
+	compatible = "hiby,r3proii", "ingenic,x1600";
+
+	aliases {
+		/* the codecs' bit-banged bus is bus 3, as on the stock system */
+		i2c3 = &i2c_codec;
+	};
+
+	chosen {
+		stdout-path = "serial2:3000000n8";
+	};
+
+	/* PC31: power, low while pressed; PC28: previous track, high while pressed */
+	gpio_keys: gpio-keys {
+		compatible = "gpio-keys";
+
+		power {
+			label = "power";
+			linux,code = <KEY_POWER>;
+			gpios = <&gpc 31 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+			wakeup-source;
+		};
+
+		previous {
+			label = "previous";
+			linux,code = <KEY_PREVIOUSSONG>;
+			gpios = <&gpc 28 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+			wakeup-source;
+		};
+	};
+
+	/* PWM 0 on PC00, 10 kHz, 101 levels (pwm_backlight.sh) */
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm 0 100000>;
+		brightness-levels = <0 100>;
+		num-interpolated-steps = <100>;
+		default-brightness-level = <40>;
+	};
+
+	/*
+	 * microSD power, PF14 high = on (soc_msc.sh). The MSC driver never
+	 * switches its power GPIO, so the slot stays powered.
+	 */
+	reg_sd: regulator-sd {
+		compatible = "regulator-fixed";
+		regulator-name = "sd-vcc";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpf 14 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		enable-active-high;
+		startup-delay-us = <10000>;
+		regulator-always-on;
+	};
+
+	/* the MP2731's OTG boost, PF10 high = on (mp2731.sh) */
+	reg_otg_vbus: regulator-otg-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "otg-vbus";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&gpf 10 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		enable-active-high;
+	};
+
+	/* the CS43198s' bus: SCL PB02, SDA PB03, 200 kHz (i2c_gpio_add.sh) */
+	i2c_codec: i2c-codec {
+		compatible = "i2c-gpio";
+		scl-gpios = <&gpb 2 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN) INGENIC_GPIO_NOBIAS>;
+		sda-gpios = <&gpb 3 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN) INGENIC_GPIO_NOBIAS>;
+		i2c-gpio,delay-us = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		/* no reset or power pins (codec_cs43198_dual.sh) */
+		dac_right: audio-codec@30 {
+			compatible = "cirrus,cs43198";
+			reg = <0x30>;
+			sound-name-prefix = "Right";
+		};
+
+		dac_left: audio-codec@33 {
+			compatible = "cirrus,cs43198";
+			reg = <0x33>;
+			sound-name-prefix = "Left";
+		};
+	};
+
+	/* Wi-Fi reset line (BCM WL_REG_ON on PF02, cywdhd.sh) */
+	wifi_pwrseq: wifi-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		reset-gpios = <&gpf 2 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+		post-power-on-delay-ms = <50>;
+	};
+};
+
+/*
+ * Port F, for the SD power, Wi-Fi/Bluetooth and the HBC3000. The driver
+ * finds a port's registers by its place among the gpio-controller children
+ * (port n at 0x10010000 + n * 0x100), so port E keeps port F at 5, and the
+ * pins at the stock numbers (PF00 = 160). No port E pin is used. Port F
+ * has no interrupt line.
+ */
+&pinctrl {
+	ingenic,num-chips = <6>;
+
+	gpe: gpe {
+		gpio-controller;
+		#gpio-cells = <3>;
+		#ingenic,pincfg-cells = <3>;
+		#ingenic,pinmux-cells = <2>;
+	};
+
+	gpf: gpf {
+		gpio-controller;
+		#gpio-cells = <3>;
+		#ingenic,pincfg-cells = <3>;
+		#ingenic,pinmux-cells = <2>;
+		ingenic,pull-bitmap = <0xffffffff>;
+	};
+
+	/*
+	 * Only the I2S transmit pins: PB25 data, PB26 MCLK, PB27 BCLK, PB28
+	 * LRCLK (soc_aic.c). PB21-PB24 of the usual aic_pb group are GPIOs.
+	 */
+	r3_i2s_tx: r3-i2s-tx {
+		ingenic,pinmux = <&gpb 25 28>;
+		ingenic,pinmux-funcsel = <PINCTL_FUNCTION0>;
+	};
+};
+
+&uart0 {
+	status = "disabled";
+};
+
+&uart1 {
+	status = "disabled";
+};
+
+/* the console, as on the stock kernel (PB00/PB01, 3 Mbaud from the SPL) */
+&uart2 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart2_pb>;
+};
+
+&uart3 {
+	status = "disabled";
+};
+
+&cpufreq {
+	/* no X1600 support in ingenic-cpufreq yet */
+	status = "disabled";
+};
+
+&pdma {
+	status = "okay";
+};
+
+&tcu {
+	status = "okay";
+};
+
+&can0 {
+	status = "disabled";
+};
+
+&can1 {
+	status = "disabled";
+};
+
+&cdbus {
+	status = "disabled";
+};
+
+&mac0 {
+	status = "disabled";
+};
+
+&dtrng {
+	status = "okay";
+};
+
+&efuse {
+	status = "okay";
+};
+
+/* PMIC, gauge, charger, Type-C, GPIO expander, LEDs on PB30/PB31 (soc_i2c.sh) */
+&i2c0 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_pb>;
+	clock-frequency = <400000>;
+
+	typec@22 {
+		compatible = "fcs,fusb302";
+		reg = <0x22>;
+		interrupt-parent = <&gpb>;
+		interrupts = <21 IRQ_TYPE_LEVEL_LOW INGENIC_GPIO_NOBIAS>;
+		vbus-supply = <&reg_otg_vbus>;
+
+		/* 9 V / 3 A, 15 W at most (fusb302b.sh) */
+		connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+			power-role = "dual";
+			data-role = "dual";
+			try-power-role = "sink";
+			source-pdos = <PDO_FIXED(5000, 1000, PDO_FIXED_USB_COMM)>;
+			sink-pdos = <PDO_FIXED(5000, 3000, PDO_FIXED_USB_COMM)
+				     PDO_FIXED(9000, 3000, PDO_FIXED_USB_COMM)>;
+			op-sink-microwatt = <15000000>;
+		};
+	};
+
+	fuel-gauge@62 {
+		compatible = "cellwise,cw2015";
+		reg = <0x62>;
+		/* the profile of cw2015.sh */
+		cellwise,battery-profile = /bits/ 8 <
+			0x18 0x0A 0x6D 0x6E 0x6E 0x6B 0x69 0x64
+			0x5D 0x5E 0x60 0x5F 0x5D 0x51 0x4B 0x45
+			0x3E 0x34 0x2A 0x25 0x29 0x35 0x48 0x4C
+			0x2C 0x93 0x0C 0xCD 0x26 0x46 0x55 0x5D
+			0x63 0x61 0x61 0x63 0x40 0x1B 0x7A 0x57
+			0x0C 0x48 0x1D 0x4A 0x80 0x96 0xA1 0x1C
+			0x4B 0x7A 0x98 0xA1 0x80 0x6B 0x98 0xCB
+			0x2F 0x00 0x64 0xA5 0xB5 0xC1 0x46 0xAE
+		>;
+	};
+};
+
+/*
+ * GT9xx touch on PB19/PB20, 400 kHz: IRQ PA16, reset PA17, 480x720
+ * (gt9xx_touch.sh). Its supply is the AXP2101's aldo2, which nothing here
+ * switches on, so it only answers if the boot loader left aldo2 on.
+ */
+&i2c1 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c1_pb_f0>;
+	clock-frequency = <400000>;
+
+	touchscreen@14 {
+		compatible = "goodix,gt911";
+		reg = <0x14>;
+		interrupt-parent = <&gpa>;
+		interrupts = <16 IRQ_TYPE_EDGE_FALLING INGENIC_GPIO_NOBIAS>;
+		irq-gpios = <&gpa 16 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		reset-gpios = <&gpa 17 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		touchscreen-size-x = <480>;
+		touchscreen-size-y = <720>;
+	};
+};
+
+/* the backlight */
+&pwm {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm0_pc>;
+};
+
+&sadc {
+	status = "okay";
+};
+
+/* SPI NAND. The partitions come from the table the burner wrote at 0x5800. */
+&sfc {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&sfc_pc>;
+	ingenic,sfc-init-frequency = <200000000>;
+	ingenic,sfc-max-frequency = <400000000>;
+	ingenic,use_ofpart_info = /bits/ 8 <0>;
+	ingenic,spiflash_param_offset = <0>;
+};
+
+/*
+ * SDIO Wi-Fi (BCM, cywdhd) on PB12-PB17; host wake PC25. Bluetooth:
+ * BT_REG_ON PF03, host-wakes-BT PF05 (cywdhd.sh).
+ */
+&msc0 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&msc0_4bit_f0>;
+	bus-width = <4>;
+	max-frequency = <50000000>;
+	voltage-ranges = <1800 3300>;
+	cap-sd-highspeed;
+	non-removable;
+	keep-power-in-suspend;
+	ingenic,removal-manual;
+	mmc-pwrseq = <&wifi_pwrseq>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	wifi: wifi@1 {
+		compatible = "brcm,bcm4329-fmac";
+		reg = <1>;
+		interrupt-parent = <&gpc>;
+		interrupts = <25 IRQ_TYPE_LEVEL_HIGH INGENIC_GPIO_NOBIAS>;
+		interrupt-names = "host-wake";
+	};
+};
+
+/* microSD, card detect PB22 low = card in (soc_msc.sh) */
+&msc1 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&msc1_4bit>;
+	bus-width = <4>;
+	max-frequency = <50000000>;
+	voltage-ranges = <3300 3300>;
+	cap-sd-highspeed;
+	ingenic,removal-removable;
+	ingenic,cd-gpios = <&gpb 22 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+};
+
+&otg {
+	dr_mode = "otg";
+	status = "okay";
+};
+
+&otg_phy {
+	status = "okay";
+};
+
+/* the CS43198s hang off the I2S; see the sound card note at the top */
+&aic {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&r3_i2s_tx>;
+};

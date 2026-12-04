@@ -35,11 +35,11 @@ config MTD_INGENIC_SFC_NORFLASH
 config MTD_INGENIC_SFC_NANDFLASH
 	bool "Support ingenic sfc-nand"
 	depends on INGENIC_SFC
-	select MTD_NAND
+	select MTD_RAW_NAND
 config MTD_INGENIC_SFC_BOTH_NAND_NOR
 	bool "Support both nand & nor flash"
 	depends on INGENIC_SFC
-	select MTD_NAND
+	select MTD_RAW_NAND
  endchoice
 
 

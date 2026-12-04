@@ -17,6 +17,12 @@ config DT_HALLEY6_V20
 config DT_HALLEY6_V20_SEEKWAVE
 	bool "x1600 halley6 v20 seekwave wifi&bt"
 
+config DT_HIBY_R1
+	bool "HiBy R1"
+
+config DT_HIBY_R3PROII
+	bool "HiBy R3 Pro II"
+
 endchoice
 
 config DT_X1600_MODULE_BASE_DTS_FILE
