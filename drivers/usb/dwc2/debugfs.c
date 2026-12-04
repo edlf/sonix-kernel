@@ -535,7 +535,6 @@ static const struct debugfs_reg32 dwc2_regs[] = {
 	dump_register(DTXFSTS(13)),
 	dump_register(DTXFSTS(14)),
 	dump_register(DTXFSTS(15)),
-	dump_register(PCGCTL),
 	dump_register(HCFG),
 	dump_register(HFIR),
 	dump_register(HFNUM),

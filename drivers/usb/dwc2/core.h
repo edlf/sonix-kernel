@@ -181,8 +181,36 @@ do { \
 		spin_lock(&_hs->lock); \
 	} \
 } while (0)
+
+#define call_gadget_set_state(_hs, _state) \
+	usb_gadget_set_state(&_hs->gadget, _state)
+
+#define call_gadget_get_state(_hs)	_hs->gadget.state
+
+#define call_gadget_get_speed(_hs)	_hs->gadget.speed
+
+#define call_gadget_vbus_draw(_hs, _mA) \
+	usb_gadget_vbus_draw(&_hs->gadget, _mA)
+
+#define set_gadget_resume_state(_hs)	_hs->resume_state = _hs->gadget.state
+#define get_gadget_resume_state(_hs)	_hs->resume_state
+#define get_gadget_enabled(_hs)		_hs->enabled
 #else
 #define call_gadget(_hs, _entry)	do {} while (0)
+#define call_gadget_set_state(_hs, _state)	do {} while (0)
+#define call_gadget_get_state(_hs)	USB_STATE_NOTATTACHED
+#define call_gadget_get_speed(_hs)	USB_SPEED_UNKNOWN
+#define call_gadget_vbus_draw(_hs, _mA)	do {} while (0)
+
+#define set_gadget_resume_state(_hs)	do {} while (0)
+#define get_gadget_resume_state(_hs)	0
+#define get_gadget_enabled(_hs)		0
+#endif
+
+#if IS_ENABLED(CONFIG_USB_DWC2_HOST) || IS_ENABLED(CONFIG_USB_DWC2_DUAL_ROLE)
+#define get_host_connect_status(_hs)	_hs->flags.b.port_connect_status
+#else
+#define get_host_connect_status(_hs)	0
 #endif
 
 struct dwc2_hsotg;
@@ -351,6 +379,9 @@ enum dwc2_ep0_state {
  *                      case.
  *                      0 - No (default)
  *                      1 - Yes
+ * @external_vbus_detect: Specifies whether VBUS detect is handled externally.
+ *                      0 - No (default)
+ *                      1 - Yes
  * @power_down:         Specifies whether the controller support power_down.
  *			If power_down is enabled, the controller will enter
  *			power_down in both peripheral and host mode when
@@ -453,6 +484,7 @@ struct dwc2_core_params {
 	bool reload_ctl;
 	bool uframe_sched;
 	bool external_id_pin_ctl;
+	bool external_vbus_detect;
 
 	int power_down;
 #define DWC2_POWER_DOWN_PARAM_NONE		0
@@ -1065,6 +1097,7 @@ struct dwc2_hsotg {
 	unsigned int reset_phy_on_wake:1;
 	unsigned int need_phy_for_wake:1;
 	unsigned int phy_off_for_suspend:1;
+	unsigned int vbus_supply_enabled:1;
 	u16 frame_number;
 
 	struct phy *phy;
@@ -1206,6 +1239,7 @@ struct dwc2_hsotg {
 	struct dwc2_dma_desc *ctrl_out_desc;
 
 	struct usb_gadget gadget;
+	enum usb_device_state resume_state;
 	unsigned int enabled:1;
 	unsigned int connected:1;
 	unsigned int remote_wakeup_allowed:1;
@@ -1499,6 +1533,8 @@ void dwc2_host_exit_clock_gating(struct dwc2_hsotg *hsotg, int rem_wakeup);
 bool dwc2_host_can_poweroff_phy(struct dwc2_hsotg *dwc2);
 static inline void dwc2_host_schedule_phy_reset(struct dwc2_hsotg *hsotg)
 { schedule_work(&hsotg->phy_reset_work); }
+static inline bool dwc2_host_port_is_enable(struct dwc2_hsotg *hsotg)
+{ return (dwc2_readl(hsotg, HPRT0) & HPRT0_ENA); }
 #else
 static inline int dwc2_hcd_get_frame_number(struct dwc2_hsotg *hsotg)
 { return 0; }

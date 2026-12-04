@@ -99,6 +99,9 @@ static void dwc2_handle_otg_intr(struct dwc2_hsotg *hsotg)
 		if (dwc2_is_device_mode(hsotg))
 			dwc2_hsotg_disconnect(hsotg);
 
+		call_gadget_vbus_draw(hsotg, 0);
+		call_gadget_set_state(hsotg, USB_STATE_NOTATTACHED);
+
 		if (hsotg->op_state == OTG_STATE_B_HOST) {
 			hsotg->op_state = OTG_STATE_B_PERIPHERAL;
 		} else {
@@ -307,6 +310,10 @@ static void dwc2_handle_session_req_intr(struct dwc2_hsotg *hsotg)
 		 * established
 		 */
 		dwc2_hsotg_disconnect(hsotg);
+
+		call_gadget_vbus_draw(hsotg, 100);
+		call_gadget_set_state(hsotg, USB_STATE_POWERED);
+
 	} else {
 		/* Turn on the port power bit. */
 		hprt0 = dwc2_read_hprt0(hsotg);
@@ -326,7 +333,6 @@ static void dwc2_handle_session_req_intr(struct dwc2_hsotg *hsotg)
 void dwc2_wakeup_from_lpm_l1(struct dwc2_hsotg *hsotg, bool remotewakeup)
 {
 	u32 glpmcfg;
-	u32 pcgctl;
 	u32 dctl;
 
 	if (hsotg->lx_state != DWC2_L1) {
@@ -340,10 +346,6 @@ void dwc2_wakeup_from_lpm_l1(struct dwc2_hsotg *hsotg, bool remotewakeup)
 		glpmcfg &= ~GLPMCFG_ENBLSLPM;
 		glpmcfg &= ~GLPMCFG_HIRD_THRES_MASK;
 		dwc2_writel(hsotg, glpmcfg, GLPMCFG);
-
-		pcgctl = dwc2_readl(hsotg, PCGCTL);
-		pcgctl &= ~PCGCTL_ENBL_SLEEP_GATING;
-		dwc2_writel(hsotg, pcgctl, PCGCTL);
 
 		glpmcfg = dwc2_readl(hsotg, GLPMCFG);
 		if (glpmcfg & GLPMCFG_ENBESL) {
@@ -378,6 +380,7 @@ void dwc2_wakeup_from_lpm_l1(struct dwc2_hsotg *hsotg, bool remotewakeup)
 
 		/* Inform gadget to exit from L1 */
 		call_gadget(hsotg, resume);
+		call_gadget_set_state(hsotg, get_gadget_resume_state(hsotg));
 		/* Change to L0 state */
 		hsotg->lx_state = DWC2_L0;
 		hsotg->bus_suspended = false;
@@ -426,6 +429,7 @@ static void dwc2_handle_wakeup_detected_intr(struct dwc2_hsotg *hsotg)
 					dev_err(hsotg->dev,
 						"exit partial_power_down failed\n");
 				call_gadget(hsotg, resume);
+				call_gadget_set_state(hsotg, get_gadget_resume_state(hsotg));
 			}
 
 			/* Exit gadget mode clock gating. */
@@ -562,6 +566,8 @@ static void dwc2_handle_usb_suspend_intr(struct dwc2_hsotg *hsotg)
 
 			/* Call gadget suspend callback */
 			call_gadget(hsotg, suspend);
+			set_gadget_resume_state(hsotg);
+			call_gadget_set_state(hsotg, USB_STATE_SUSPENDED);
 		}
 	} else {
 		if (hsotg->op_state == OTG_STATE_A_PERIPHERAL) {
@@ -587,7 +593,6 @@ static void dwc2_handle_usb_suspend_intr(struct dwc2_hsotg *hsotg)
 static void dwc2_handle_lpm_intr(struct dwc2_hsotg *hsotg)
 {
 	u32 glpmcfg;
-	u32 pcgcctl;
 	u32 hird;
 	u32 hird_thres;
 	u32 hird_thres_en;
@@ -618,10 +623,6 @@ static void dwc2_handle_lpm_intr(struct dwc2_hsotg *hsotg)
 			dev_dbg(hsotg->dev, "L1 with utmi_sleep_n\n");
 		} else {
 			dev_dbg(hsotg->dev, "Entering Sleep with L1 Gating\n");
-
-			pcgcctl = dwc2_readl(hsotg, PCGCTL);
-			pcgcctl |= PCGCTL_ENBL_SLEEP_GATING;
-			dwc2_writel(hsotg, pcgcctl, PCGCTL);
 		}
 		/**
 		 * Examine prt_sleep_sts after TL1TokenTetry period max (10 us)
@@ -638,6 +639,8 @@ static void dwc2_handle_lpm_intr(struct dwc2_hsotg *hsotg)
 
 			/* Inform gadget that we are in L1 state */
 			call_gadget(hsotg, suspend);
+			set_gadget_resume_state(hsotg);
+			call_gadget_set_state(hsotg, USB_STATE_SUSPENDED);
 		}
 	}
 }
@@ -777,6 +780,7 @@ static int dwc2_handle_gpwrdn_intr(struct dwc2_hsotg *hsotg)
 					dev_err(hsotg->dev,
 						"exit hibernation failed.\n");
 				call_gadget(hsotg, resume);
+				call_gadget_set_state(hsotg, get_gadget_resume_state(hsotg));
 			} else {
 				ret = dwc2_exit_hibernation(hsotg, 1, 0, 1);
 				if (ret)

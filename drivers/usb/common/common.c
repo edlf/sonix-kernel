@@ -173,6 +173,21 @@ const char *usb_state_string(enum usb_device_state state)
 }
 EXPORT_SYMBOL_GPL(usb_state_string);
 
+static const char *const power_names[] = {
+	[USB_POWER_UNKNOWN] = "UNKNOWN",
+	[USB_POWER_SDP] = "Standard Downstream Port",
+	[USB_POWER_DCP] = "Dedicated Charging Port",
+	[USB_POWER_CDP] = "Charging Downstream Port",
+};
+
+const char *usb_power_string(enum usb_device_power type)
+{
+	if (type < 0 || type >= ARRAY_SIZE(power_names))
+		type = USB_POWER_UNKNOWN;
+	return power_names[type];
+}
+EXPORT_SYMBOL_GPL(usb_power_string);
+
 static const char *const usb_dr_modes[] = {
 	[USB_DR_MODE_UNKNOWN]		= "",
 	[USB_DR_MODE_HOST]		= "host",

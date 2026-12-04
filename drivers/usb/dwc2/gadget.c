@@ -1965,6 +1965,7 @@ static void dwc2_hsotg_process_control(struct dwc2_hsotg *hsotg,
 			dev_info(hsotg->dev, "new address %d\n", ctrl->wValue);
 
 			ret = dwc2_hsotg_send_reply(hsotg, ep0, NULL, 0);
+			call_gadget_set_state(hsotg, USB_STATE_ADDRESS);
 			return;
 
 		case USB_REQ_GET_STATUS:
@@ -3741,7 +3742,6 @@ irq_retry:
 	}
 
 	if (gintsts & (GINTSTS_USBRST | GINTSTS_RESETDET)) {
-		u32 usb_status = dwc2_readl(hsotg, GOTGCTL);
 		u32 connected = hsotg->connected;
 
 		dev_dbg(hsotg->dev, "%s: USBRst\n", __func__);
@@ -3756,8 +3756,11 @@ irq_retry:
 		/* Reset device address to zero */
 		dwc2_clear_bit(hsotg, DCFG, DCFG_DEVADDR_MASK);
 
-		if (usb_status & GOTGCTL_BSESVLD && connected)
+		if (connected)
 			dwc2_hsotg_core_init_disconnected(hsotg, true);
+
+		call_gadget_vbus_draw(hsotg, 100);
+		call_gadget_set_state(hsotg, USB_STATE_DEFAULT);
 	}
 
 	if (gintsts & GINTSTS_ENUMDONE) {
@@ -4705,6 +4708,11 @@ static int dwc2_hsotg_pullup(struct usb_gadget *gadget, int is_on)
 	} else {
 		dwc2_hsotg_core_disconnect(hsotg);
 		dwc2_hsotg_disconnect(hsotg);
+		if (hsotg->gadget.state > USB_STATE_POWERED) {
+			call_gadget_vbus_draw(hsotg, 100);
+			call_gadget_set_state(hsotg, USB_STATE_POWERED);
+		}
+
 		hsotg->enabled = 0;
 	}
 
@@ -4721,6 +4729,11 @@ static int dwc2_hsotg_vbus_session(struct usb_gadget *gadget, int is_active)
 	unsigned long flags;
 
 	dev_dbg(hsotg->dev, "%s: is_active: %d\n", __func__, is_active);
+
+	/* called in host mode? */
+	if (hsotg->op_state != OTG_STATE_B_PERIPHERAL)
+		return -EINVAL;
+
 	spin_lock_irqsave(&hsotg->lock, flags);
 
 	/*
@@ -4743,9 +4756,14 @@ static int dwc2_hsotg_vbus_session(struct usb_gadget *gadget, int is_active)
 			dwc2_enable_acg(hsotg);
 			dwc2_hsotg_core_connect(hsotg);
 		}
+		call_gadget_vbus_draw(hsotg, 100);
+		call_gadget_set_state(hsotg, USB_STATE_POWERED);
 	} else {
 		dwc2_hsotg_core_disconnect(hsotg);
 		dwc2_hsotg_disconnect(hsotg);
+
+		call_gadget_vbus_draw(hsotg, 0);
+		call_gadget_set_state(hsotg, USB_STATE_NOTATTACHED);
 	}
 
 	spin_unlock_irqrestore(&hsotg->lock, flags);
@@ -5407,7 +5425,6 @@ int dwc2_gadget_enter_hibernation(struct dwc2_hsotg *hsotg)
 int dwc2_gadget_exit_hibernation(struct dwc2_hsotg *hsotg,
 				 int rem_wakeup, int reset)
 {
-	u32 pcgcctl;
 	u32 gpwrdn;
 	u32 dctl;
 	int ret = 0;
@@ -5437,12 +5454,6 @@ int dwc2_gadget_exit_hibernation(struct dwc2_hsotg *hsotg,
 	gpwrdn &= ~GPWRDN_RESTORE;
 	dwc2_writel(hsotg, gpwrdn, GPWRDN);
 	udelay(10);
-
-	if (!rem_wakeup) {
-		pcgcctl = dwc2_readl(hsotg, PCGCTL);
-		pcgcctl &= ~PCGCTL_RSTPDWNMODULE;
-		dwc2_writel(hsotg, pcgcctl, PCGCTL);
-	}
 
 	/* Restore GUSBCFG, DCFG and DCTL */
 	dwc2_writel(hsotg, gr->gusbcfg, GUSBCFG);
@@ -5516,7 +5527,6 @@ int dwc2_gadget_exit_hibernation(struct dwc2_hsotg *hsotg,
  */
 int dwc2_gadget_enter_partial_power_down(struct dwc2_hsotg *hsotg)
 {
-	u32 pcgcctl;
 	int ret = 0;
 
 	dev_dbg(hsotg->dev, "Entering device partial power down started.\n");
@@ -5542,20 +5552,6 @@ int dwc2_gadget_enter_partial_power_down(struct dwc2_hsotg *hsotg)
 	 */
 	dwc2_writel(hsotg, 0xffffffff, GINTSTS);
 
-	/* Put the controller in low power state */
-	pcgcctl = dwc2_readl(hsotg, PCGCTL);
-
-	pcgcctl |= PCGCTL_PWRCLMP;
-	dwc2_writel(hsotg, pcgcctl, PCGCTL);
-	udelay(5);
-
-	pcgcctl |= PCGCTL_RSTPDWNMODULE;
-	dwc2_writel(hsotg, pcgcctl, PCGCTL);
-	udelay(5);
-
-	pcgcctl |= PCGCTL_STOPPCLK;
-	dwc2_writel(hsotg, pcgcctl, PCGCTL);
-
 	/* Set in_ppd flag to 1 as here core enters suspend. */
 	hsotg->in_ppd = 1;
 	hsotg->lx_state = DWC2_L2;
@@ -5579,7 +5575,6 @@ int dwc2_gadget_enter_partial_power_down(struct dwc2_hsotg *hsotg)
 int dwc2_gadget_exit_partial_power_down(struct dwc2_hsotg *hsotg,
 					bool restore)
 {
-	u32 pcgcctl;
 	u32 dctl;
 	struct dwc2_dregs_backup *dr;
 	int ret = 0;
@@ -5587,18 +5582,6 @@ int dwc2_gadget_exit_partial_power_down(struct dwc2_hsotg *hsotg,
 	dr = &hsotg->dr_backup;
 
 	dev_dbg(hsotg->dev, "Exiting device partial Power Down started.\n");
-
-	pcgcctl = dwc2_readl(hsotg, PCGCTL);
-	pcgcctl &= ~PCGCTL_STOPPCLK;
-	dwc2_writel(hsotg, pcgcctl, PCGCTL);
-
-	pcgcctl = dwc2_readl(hsotg, PCGCTL);
-	pcgcctl &= ~PCGCTL_PWRCLMP;
-	dwc2_writel(hsotg, pcgcctl, PCGCTL);
-
-	pcgcctl = dwc2_readl(hsotg, PCGCTL);
-	pcgcctl &= ~PCGCTL_RSTPDWNMODULE;
-	dwc2_writel(hsotg, pcgcctl, PCGCTL);
 
 	udelay(100);
 	if (restore) {
@@ -5643,21 +5626,7 @@ int dwc2_gadget_exit_partial_power_down(struct dwc2_hsotg *hsotg,
  */
 void dwc2_gadget_enter_clock_gating(struct dwc2_hsotg *hsotg)
 {
-	u32 pcgctl;
-
 	dev_dbg(hsotg->dev, "Entering device clock gating.\n");
-
-	/* Set the Phy Clock bit as suspend is received. */
-	pcgctl = dwc2_readl(hsotg, PCGCTL);
-	pcgctl |= PCGCTL_STOPPCLK;
-	dwc2_writel(hsotg, pcgctl, PCGCTL);
-	udelay(5);
-
-	/* Set the Gate hclk as suspend is received. */
-	pcgctl = dwc2_readl(hsotg, PCGCTL);
-	pcgctl |= PCGCTL_GATEHCLK;
-	dwc2_writel(hsotg, pcgctl, PCGCTL);
-	udelay(5);
 
 	hsotg->lx_state = DWC2_L2;
 	hsotg->bus_suspended = true;
@@ -5673,22 +5642,9 @@ void dwc2_gadget_enter_clock_gating(struct dwc2_hsotg *hsotg)
  */
 void dwc2_gadget_exit_clock_gating(struct dwc2_hsotg *hsotg, int rem_wakeup)
 {
-	u32 pcgctl;
 	u32 dctl;
 
 	dev_dbg(hsotg->dev, "Exiting device clock gating.\n");
-
-	/* Clear the Gate hclk. */
-	pcgctl = dwc2_readl(hsotg, PCGCTL);
-	pcgctl &= ~PCGCTL_GATEHCLK;
-	dwc2_writel(hsotg, pcgctl, PCGCTL);
-	udelay(5);
-
-	/* Phy Clock bit. */
-	pcgctl = dwc2_readl(hsotg, PCGCTL);
-	pcgctl &= ~PCGCTL_STOPPCLK;
-	dwc2_writel(hsotg, pcgctl, PCGCTL);
-	udelay(5);
 
 	if (rem_wakeup) {
 		/* Set Remote Wakeup Signaling */
@@ -5701,4 +5657,5 @@ void dwc2_gadget_exit_clock_gating(struct dwc2_hsotg *hsotg, int rem_wakeup)
 	call_gadget(hsotg, resume);
 	hsotg->lx_state = DWC2_L0;
 	hsotg->bus_suspended = false;
+	call_gadget_set_state(hsotg, hsotg->resume_state);
 }

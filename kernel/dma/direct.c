@@ -332,7 +332,7 @@ void dma_direct_free(struct device *dev, size_t size,
 
 	if (IS_ENABLED(CONFIG_DMA_GLOBAL_POOL) &&
 	    !dev_is_dma_coherent(dev)) {
-		if (!dma_release_from_global_coherent(page_order, cpu_addr))
+		if (!dma_release_from_global_coherent(size, cpu_addr))
 			WARN_ON_ONCE(1);
 		return;
 	}
@@ -360,6 +360,11 @@ struct page *dma_direct_alloc_pages(struct device *dev, size_t size,
 	struct page *page;
 	void *ret;
 
+	/*1.try to alloc from dev coherent area*/
+	if(dma_alloc_from_dev_coherent(dev, size, dma_handle, &ret))
+		if(ret != NULL)
+			return virt_to_page(ret);
+
 	if (force_dma_unencrypted(dev) && dma_direct_use_pool(dev, gfp))
 		return dma_direct_alloc_from_pool(dev, size, dma_handle, &ret, gfp);
 
@@ -382,6 +387,10 @@ void dma_direct_free_pages(struct device *dev, size_t size,
 		enum dma_data_direction dir)
 {
 	void *vaddr = page_address(page);
+
+	if(dma_release_from_dev_coherent(dev, size, (void *)CKSEG1ADDR(vaddr))) {
+		return;
+	}
 
 	/* If cpu_addr is not from an atomic pool, dma_free_from_pool() fails */
 	if (IS_ENABLED(CONFIG_DMA_COHERENT_POOL) &&
