@@ -26,6 +26,7 @@ struct ingenic_pcm_runtime_data {
 	unsigned int quiet_wait_ms;
 	bool quiet_faded;
 	bool quiet_no_residue;
+	ktime_t quiet_t0;
 
 	/* debug interface just use in debug*/
 	void *copy_start;

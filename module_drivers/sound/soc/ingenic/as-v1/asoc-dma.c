@@ -215,6 +215,10 @@ static void ingenic_pcm_adapt_sequence(struct snd_soc_component *component,
 #define QUIET_ZERO_MS	200	/* silence after the fade, until the work zeroes the ring */
 #define QUIET_WAIT_MS	30	/* at most, for the DMA to get past the fade */
 
+// 1: each quiet stop is logged (dmesg), in /sys/module/asoc_dma/parameters/
+static bool quiet_trace;
+module_param(quiet_trace, bool, 0644);
+
 static DEFINE_SPINLOCK(playback_hooks_lock);
 static struct ingenic_pcm_playback_hooks playback_hooks;
 
@@ -385,6 +389,17 @@ static bool ingenic_pcm_quiet_begin(struct snd_soc_component *component,
 		ingenic_pcm_ring_sync(runtime->dma_area, size);
 	}
 
+	if (READ_ONCE(quiet_trace)) {
+		pr_info("asoc-dma: quiet stop from %s: hw_ptr %lu appl_ptr %lu (%ld frames queued), "
+		        "DMA at byte %u of %u, %s\n",
+		        runtime->state == SNDRV_PCM_STATE_DRAINING ? "a drain" :
+		        runtime->state == SNDRV_PCM_STATE_RUNNING ? "a drop or an underrun" : "another state",
+		        runtime->status->hw_ptr, runtime->control->appl_ptr,
+		        (long)(runtime->control->appl_ptr - runtime->status->hw_ptr),
+		        ingenic_pcm_dma_pos(substream, ingenic_pcm->no_residue), size,
+		        prtd->quiet_faded ? (prtd->quiet_len ? "faded" : "silenced at once") : "not faded (not PCM or DoP)");
+	}
+	prtd->quiet_t0 = ktime_get();
 	atomic_set(&prtd->quiet, 1);
 	schedule_work(&prtd->quiet_work);
 	return true;
@@ -427,6 +442,11 @@ static void ingenic_pcm_quiet_work(struct work_struct *work)
 			usleep_range(1000, 1100);
 		}
 	}
+	if (READ_ONCE(quiet_trace)) {
+		pr_info("asoc-dma: quiet: the DMA %s the fade after %lld us\n",
+		        prtd->quiet_len ? "got past" : "had no",
+		        ktime_us_delta(ktime_get(), prtd->quiet_t0));
+	}
 	if (prtd->quiet_faded) {
 		/* past the fade: the rest of the ring silent too, before the DMA wraps */
 		memset(runtime->dma_area, 0, size);
@@ -452,6 +472,10 @@ static void ingenic_pcm_quiet_work(struct work_struct *work)
 	atomic_set(&prtd->quiet, 0);
 	if (cpu_dai->driver->ops->trigger) {
 		cpu_dai->driver->ops->trigger(substream, SNDRV_PCM_TRIGGER_STOP, cpu_dai);
+	}
+	if (READ_ONCE(quiet_trace)) {
+		pr_info("asoc-dma: quiet: DMA and I2S stopped %lld us after the STOP\n",
+		        ktime_us_delta(ktime_get(), prtd->quiet_t0));
 	}
 }
 

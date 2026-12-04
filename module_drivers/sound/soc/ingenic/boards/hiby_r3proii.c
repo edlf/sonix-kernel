@@ -29,7 +29,16 @@
 //
 // A stream opened before anything wrote Output Port Switch picks route 2, so
 // a player that knows nothing of it still gets sound.
+//
+// The quiet stop and start (ingenic_pcm_set_playback_hooks): at a STOP the
+// music fades out and silence goes on with the HBC3000's clocks running;
+// then the analog stages are muted, and only then are the clocks stopped.
+// The stages stay muted until the clocks run again at the next START, and
+// DAC_WAKE_MS after: a DAC whose output is live when its clocks stop or
+// start pops in the headphones. A route switch while quiet leaves them
+// muted too. (The 4.4 card stopped the clocks with the outputs live.)
 
+#include <linux/completion.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
 #include <linux/module.h>
@@ -41,6 +50,7 @@
 #include <sound/soc.h>
 
 #include "../as-v1/asoc-aic.h"
+#include "../as-v1/asoc-dma.h"
 #include "hiby_cs43198_dual.h"
 #include "hiby_hbc3000.h"
 
@@ -50,6 +60,11 @@
 #define DOP_MIN_RATE		176400
 // How long the outputs stay muted after the DACs are powered up.
 #define DAC_SETTLE_MS		50
+// How long the outputs stay muted after the clocks start again, for the DACs
+// to lock to them.
+#define DAC_WAKE_MS		30
+// How long hw_params waits for a quiet stop still under way.
+#define QUIET_WAIT_MS		1000
 
 #define ROUTE_OFF		0
 #define ROUTE_LINEOUT		1
@@ -106,7 +121,25 @@ struct hiby_r3 {
 	unsigned int rate;
 	bool dop;
 	struct delayed_work xtal_work;
+
+	// The quiet stop and start. quieted (under lock): the analog stages are
+	// muted for one, and unmuted by the wake. stopped: no quiet stop is
+	// under way, so the HBC3000 may be touched.
+	bool quieted;
+	struct work_struct wake_work;
+	struct completion stopped;
+	struct ingenic_pcm_playback_hooks hooks;
 };
+
+// /sys/module/snd_hiby_r3proii/parameters/trace, 1: the quiet stops and
+// wakes are logged (dmesg)
+static bool trace;
+module_param(trace, bool, 0644);
+
+static bool route_is_analog(int route)
+{
+	return route == ROUTE_LINEOUT || route == ROUTE_HP || route == ROUTE_BALANCED;
+}
 
 static void set_gpos(struct hiby_r3 *r3, const struct gpo_setting *s, size_t n)
 {
@@ -161,7 +194,8 @@ static int hiby_r3_set_route(struct hiby_r3 *r3, int val)
 		dac_power_up(r3);
 		SET_GPOS(r3, gpo_single_ended);
 		msleep(DAC_SETTLE_MS);
-		analog_mute(r3, false);
+		if (!r3->quieted)
+			analog_mute(r3, false);
 		break;
 	case ROUTE_BALANCED:
 		analog_mute(r3, true);
@@ -181,7 +215,8 @@ static int hiby_r3_set_route(struct hiby_r3 *r3, int val)
 			SET_GPOS(r3, gpo_balanced_dac);
 			msleep(DAC_SETTLE_MS);
 		}
-		analog_mute(r3, false);
+		if (!r3->quieted)
+			analog_mute(r3, false);
 		if (!change)
 			return 0;
 		break;
@@ -309,6 +344,10 @@ static int hiby_r3_hw_params(struct snd_pcm_substream *substream,
 	bool dop;
 	int ret;
 
+	// The link's hw_params runs before the DMA's, which waits for the
+	// quiet stop too: the clocks must not change while it fades.
+	if (!wait_for_completion_timeout(&r3->stopped, msecs_to_jiffies(QUIET_WAIT_MS)))
+		dev_warn(rtd->dev, "quiet stop still under way\n");
 	cancel_delayed_work_sync(&r3->xtal_work);
 
 	mutex_lock(&r3->lock);
@@ -341,11 +380,15 @@ out:
 }
 
 // Atomic: SPI words and the run line only. With DoP the HBC3000 starts and
-// stops 10 ms late, as on 4.4.
+// stops 10 ms late, as on 4.4. A STOP that the DMA turned into a quiet stop
+// (the links stop component first, so it has) leaves the clocks running:
+// hiby_r3_quiet() stops them once the outputs are muted. The trigger runs
+// with interrupts off on the one CPU, so the quiet work has not run yet.
 static int hiby_r3_trigger(struct snd_pcm_substream *substream, int cmd)
 {
 	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
 	struct hiby_r3 *r3 = snd_soc_card_get_drvdata(rtd->card);
+	struct ingenic_pcm_runtime_data *prtd = substream_to_prtd(substream);
 	bool dop = READ_ONCE(r3->dop);
 
 	switch (cmd) {
@@ -363,6 +406,10 @@ static int hiby_r3_trigger(struct snd_pcm_substream *substream, int cmd)
 		cancel_delayed_work(&r3->xtal_work);
 		hbc3000_xtal_power_down(r3->hbc, hiby_r3_unused_xtal(READ_ONCE(r3->rate)),
 					false);
+		if (cmd == SNDRV_PCM_TRIGGER_STOP && prtd && atomic_read(&prtd->quiet)) {
+			reinit_completion(&r3->stopped);
+			return 0;
+		}
 		if (dop)
 			mdelay(10);
 		hbc3000_run(r3->hbc, false);
@@ -412,6 +459,81 @@ static const struct snd_soc_ops hiby_r3_spdif_ops = {
 	.trigger = hiby_r3_trigger,
 };
 
+// --- the quiet stop and start -----------------------------------------------
+
+// From the DMA's quiet work, the music faded out and silence going out: the
+// analog stages muted, then the clocks stopped.
+static void hiby_r3_quiet(void *data)
+{
+	struct hiby_r3 *r3 = data;
+	bool muted = false;
+	int route;
+
+	cancel_work_sync(&r3->wake_work);
+	mutex_lock(&r3->lock);
+	route = r3->route;
+	if (route_is_analog(route) && !r3->quieted) {
+		analog_mute(r3, true);
+		usleep_range(5000, 6000);
+		muted = true;
+	}
+	r3->quieted = true;
+	if (READ_ONCE(r3->dop))
+		msleep(10);
+	hbc3000_run(r3->hbc, false);
+	mutex_unlock(&r3->lock);
+	complete_all(&r3->stopped);
+	if (READ_ONCE(trace))
+		dev_info(r3->card.dev, "trace: quiet, route %d%s, clocks stopped\n", route,
+			 muted ? ", muted" : "");
+}
+
+// After the START, the clocks running: the analog stages unmuted once the
+// DACs have locked to them.
+static void hiby_r3_wake_fn(struct work_struct *work)
+{
+	struct hiby_r3 *r3 = container_of(work, struct hiby_r3, wake_work);
+	bool unmuted = false;
+	int route;
+
+	msleep(DAC_WAKE_MS);
+	mutex_lock(&r3->lock);
+	route = r3->route;
+	if (r3->quieted && route_is_analog(route)) {
+		analog_mute(r3, false);
+		r3->quieted = false;
+		unmuted = true;
+	}
+	mutex_unlock(&r3->lock);
+	if (READ_ONCE(trace))
+		dev_info(r3->card.dev, "trace: wake, route %d%s\n", route,
+			 unmuted ? ", unmuted" : "");
+}
+
+// From the START trigger (atomic).
+static void hiby_r3_wake(void *data)
+{
+	struct hiby_r3 *r3 = data;
+
+	schedule_work(&r3->wake_work);
+}
+
+// At the STOP (atomic): DoP is not faded, its samples are not PCM.
+static bool hiby_r3_fade(void *data)
+{
+	struct hiby_r3 *r3 = data;
+
+	return !READ_ONCE(r3->dop);
+}
+
+static void hiby_r3_clear_hooks(void *data)
+{
+	struct hiby_r3 *r3 = data;
+
+	ingenic_pcm_set_playback_hooks(NULL);
+	cancel_work_sync(&r3->wake_work);
+}
+
 // In a suspend the HBC3000 loses its power after this card, and the output
 // switches with it. The analog stages are muted and the DACs powered down
 // first; the route is forgotten, so the next write of one powers everything
@@ -421,10 +543,12 @@ static int hiby_r3_suspend_pre(struct snd_soc_card *card)
 	struct hiby_r3 *r3 = snd_soc_card_get_drvdata(card);
 
 	cancel_delayed_work_sync(&r3->xtal_work);
+	cancel_work_sync(&r3->wake_work);
 	mutex_lock(&r3->lock);
 	analog_mute(r3, true);
 	usleep_range(5000, 6000);
 	gpiod_set_value_cansleep(r3->dac_power, 0);
+	r3->quieted = true;
 	r3->route = ROUTE_OFF;
 	r3->route_set = false;
 	mutex_unlock(&r3->lock);
@@ -466,7 +590,11 @@ static int hiby_r3_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	mutex_init(&r3->lock);
 	INIT_DELAYED_WORK(&r3->xtal_work, hiby_r3_xtal_work);
+	INIT_WORK(&r3->wake_work, hiby_r3_wake_fn);
+	init_completion(&r3->stopped);
+	complete_all(&r3->stopped);
 	r3->rate = 44100;
+	r3->quieted = true;	// the mutes start high
 
 	hbc_np = of_parse_phandle(np, "hiby,hbc3000", 0);
 	r3->hbc = hbc3000_get(dev, hbc_np);
@@ -496,6 +624,8 @@ static int hiby_r3_probe(struct platform_device *pdev)
 		link->platforms->of_node = of_parse_phandle(np, "hiby,platform", 0);
 		link->playback_only = 1;
 		link->init = hiby_r3_link_init;
+		// The DMA first: it turns the STOP into a quiet stop.
+		link->trigger_stop = SND_SOC_TRIGGER_ORDER_LDC;
 	}
 	r3->links[0].codecs = &comps[4];
 	r3->links[0].num_codecs = 1;
@@ -533,7 +663,13 @@ static int hiby_r3_probe(struct platform_device *pdev)
 	ret = devm_snd_soc_register_card(dev, &r3->card);
 	if (ret)
 		return dev_err_probe(dev, ret, "card not registered\n");
-	return 0;
+
+	r3->hooks.quiet = hiby_r3_quiet;
+	r3->hooks.wake = hiby_r3_wake;
+	r3->hooks.fade = hiby_r3_fade;
+	r3->hooks.data = r3;
+	ingenic_pcm_set_playback_hooks(&r3->hooks);
+	return devm_add_action_or_reset(dev, hiby_r3_clear_hooks, r3);
 }
 
 static const struct of_device_id hiby_r3_of_match[] = {

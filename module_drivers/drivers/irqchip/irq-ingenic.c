@@ -140,7 +140,13 @@ static int __init ingenic_intc_of_init(struct device_node *node, unsigned num_ch
 		irq_setup_generic_chip(gc, IRQ_MSK(32), 0, 0, IRQ_NOPROBE | IRQ_LEVEL);
 	}
 
-	if (request_irq(parent_irq, ingenic_cascade, 0, "ingenic cascade interrupt", NULL)) {
+	/*
+	 * IRQF_NO_SUSPEND: this one CPU line carries every INTC interrupt. Left
+	 * as a normal interrupt, suspend masks it, and suspend-to-idle (freeze)
+	 * can then never see a wakeup. The INTC lines themselves are still
+	 * disabled or armed for wakeup one by one.
+	 */
+	if (request_irq(parent_irq, ingenic_cascade, IRQF_NO_SUSPEND, "ingenic cascade interrupt", NULL)) {
 		pr_err("Failed to register ingenic cascade interrupt\n");
 	}
 

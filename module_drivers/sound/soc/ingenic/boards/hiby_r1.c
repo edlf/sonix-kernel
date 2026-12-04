@@ -110,6 +110,16 @@
 #define CS43131_PDN_HP		0x10	// the headphone amplifier
 #define CS43131_PCM_PATH_CTL_1	0x090003
 #define CS43131_PCM_MUTE	0x03
+#define CS43131_PCM_RAMP	0xfc	// all but the two mute bits
+#define CS43131_HP_OUT_CTL_1	0x080000
+#define CS43131_PCM_UNDOC_A	0x09000a
+#define CS43131_PCM_UNDOC_B	0x09000b
+#define CS43131_CLASS_H_CTL	0x0b0000
+
+// /sys/module/snd_hiby_r1/parameters/trace, 1: the quiet stops and wakes and
+// the prepares are logged (dmesg)
+static bool trace;
+module_param(trace, bool, 0644);
 #define CS43131_DXD1		0x010010	// 0x99 opens the DXD registers
 #define CS43131_DXD13		0x080032	// 0x20: the pop-free setting
 
@@ -293,6 +303,23 @@ static int hiby_r1_prepare(struct snd_pcm_substream *substream)
 	r1->dop_running = false;
 	mutex_unlock(&r1->lock);
 
+	// What the 4.4 driver's register table set and upstream leaves at
+	// reset: the PCM ramp, class H, headphone output bit 0 and two
+	// undocumented PCM registers. Without them the output clicks between
+	// tracks, even with the quiet stop and the pop-free amp-up (which 4.4
+	// only ever ran with these set). The regmap is cached, so after the
+	// first prepare these write nothing.
+	snd_soc_component_update_bits(codec, CS43131_PCM_PATH_CTL_1, CS43131_PCM_RAMP, 0x90);
+	snd_soc_component_write(codec, CS43131_CLASS_H_CTL, 0x06);
+	snd_soc_component_update_bits(codec, CS43131_HP_OUT_CTL_1, 0x01, 0x01);
+	snd_soc_component_write(codec, CS43131_PCM_UNDOC_A, 0xf0);
+	snd_soc_component_write(codec, CS43131_PCM_UNDOC_B, 0x0c);
+	if (READ_ONCE(trace))
+		dev_info(rtd->dev, "trace: prepare %u Hz%s, PCM path 0x%02x, power 0x%02x\n", rate,
+			 dop ? " DoP" : "",
+			 snd_soc_component_read(codec, CS43131_PCM_PATH_CTL_1),
+			 snd_soc_component_read(codec, CS43131_PWDN_CTL));
+
 	if (!dop) {
 		snd_soc_component_update_bits(codec, CS43131_DSD_PATH_CTL_1, CS43131_DSD_MUTE,
 					      CS43131_DSD_MUTE);
@@ -388,6 +415,9 @@ static void hiby_r1_quiet(void *data)
 	mutex_unlock(&r1->lock);
 	if (!(pwdn & CS43131_PDN_HP))
 		msleep(50);
+	if (READ_ONCE(trace))
+		dev_info(codec->dev, "trace: quiet, amplifier %s\n",
+			 pwdn & CS43131_PDN_HP ? "already off" : "off");
 }
 
 // The next stream runs. The amplifier comes up as the cs43130 driver's DAPM
@@ -398,13 +428,20 @@ static void hiby_r1_wake_fn(struct work_struct *work)
 {
 	struct hiby_r1 *r1 = container_of(work, struct hiby_r1, wake_work);
 	struct snd_soc_component *codec = r1->codec;
+	ktime_t t0 = ktime_get();
+	bool amp;
 
 	if (!codec)
 		return;
+
 	mutex_lock(&r1->lock);
-	if (!r1->quieted)
+	if (!r1->quieted) {
+		if (READ_ONCE(trace))
+			dev_info(codec->dev, "trace: wake, nothing to do\n");
 		goto out;
-	if (snd_soc_component_read(codec, CS43131_PWDN_CTL) & CS43131_PDN_HP) {
+	}
+	amp = snd_soc_component_read(codec, CS43131_PWDN_CTL) & CS43131_PDN_HP;
+	if (amp) {
 		snd_soc_component_write(codec, CS43131_DXD1, 0x99);
 		snd_soc_component_write(codec, CS43131_DXD13, 0x20);
 		snd_soc_component_write(codec, CS43131_DXD1, 0);
@@ -419,6 +456,9 @@ static void hiby_r1_wake_fn(struct work_struct *work)
 	if (r1->dop_running)
 		snd_soc_component_update_bits(codec, CS43131_DSD_PATH_CTL_1, CS43131_DSD_MUTE, 0);
 	r1->quieted = false;
+	if (READ_ONCE(trace))
+		dev_info(codec->dev, "trace: wake, %s, unmuted after %lld us\n",
+			 amp ? "amplifier up" : "amplifier was on", ktime_us_delta(ktime_get(), t0));
 out:
 	mutex_unlock(&r1->lock);
 }
