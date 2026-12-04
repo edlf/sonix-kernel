@@ -482,7 +482,12 @@
 	max-frequency = <40000000>;
 	voltage-ranges = <1800 3300>;
 	cap-sd-highspeed;
-	non-removable;
+	/*
+	 * Not non-removable: the power drivers (hiby-bt-power, aic8800_bsp)
+	 * drop WL_REG_ON after ingenic_mmc_manual_detect(0), and the MMC
+	 * core only removes the card of a removable host. A card left behind
+	 * is stale at the next power-on, and every probe of it fails (-EPERM).
+	 */
 	keep-power-in-suspend;
 	ingenic,removal-manual;
 	/*
