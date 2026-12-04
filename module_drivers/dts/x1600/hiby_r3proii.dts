@@ -9,23 +9,11 @@
  *
  * Nodes are only given to parts that have a driver in this tree. What has
  * none yet is described in comments, so the pins are not lost:
- *   - AXP2101 PMIC on i2c0 at 0x34, IRQ on PB23: no driver. Regulators the
- *     stock system switches on its own: bldo1/bldo2 (LCD vcc/vccio, 2.8 V),
- *     aldo2 (touch), aldo4 (headset remote). U-Boot leaves bldo1/2 on.
  *   - MP2731 charger on i2c0 at 0x4b, IRQ PC01: no driver. Its OTG boost is
  *     switched by PF10 (reg_otg_vbus below).
- *   - AW95016 GPIO expander on i2c0 at 0x20, IRQ PA08, reset PA09: no driver.
  *   - SGM31324 LED driver on i2c0 at 0x30, white LED on PF11: no driver.
- *   - Key ladder on SADC channel 0 (play 0 mV, vol- 1115 mV, vol+ 1700 mV,
- *     next 2200 mV, idle 3300 mV), headset detect on channel 1, headset
- *     remote on channel 2: the X1600 SADC has no IIO driver here, so no
- *     adc-keys.
- *   - Balanced output detect on PC24, high when plugged (sa_sound_switch).
- *   - HBC3000 (HiBy's audio chip, sa_sound_hbc3000): power PF15, loaded
- *     over its JTAG pins PA28 TMS, PA29 TDO, PA30 TDI, PA31 TCK: no driver.
- *   - The sound card: two CS43198 (right 0x30, left 0x33) on I2S, AIC clock
- *     and frame master (x1600_hiby_r3proii_sound_card.c). The codecs are
- *     described below; the machine driver is missing.
+ *   - "Port F" (PF00-PF15) is the AW95016 GPIO expander on i2c0, not a
+ *     port of the SoC: GPIOs 160-175 of the stock kernel.
  *   - USB ID: fusb302b_add drives PB24 as the controller's ID input from
  *     the Type-C role. No role switch is wired to the DWC2 here.
  */
@@ -88,7 +76,7 @@
 		regulator-name = "sd-vcc";
 		regulator-min-microvolt = <3300000>;
 		regulator-max-microvolt = <3300000>;
-		gpio = <&gpf 14 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		gpio = <&gpf 14 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 		startup-delay-us = <10000>;
 		regulator-always-on;
@@ -100,7 +88,7 @@
 		regulator-name = "otg-vbus";
 		regulator-min-microvolt = <5000000>;
 		regulator-max-microvolt = <5000000>;
-		gpio = <&gpf 10 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		gpio = <&gpf 10 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 	};
 
@@ -113,17 +101,113 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 
-		/* no reset or power pins (codec_cs43198_dual.sh) */
-		dac_right: audio-codec@30 {
-			compatible = "cirrus,cs43198";
+		/*
+		 * The two CS43198, right channel 0x30, left 0x33, as one
+		 * codec. No reset or power pins of their own
+		 * (codec_cs43198_dual.sh): the card's DAC_PWR_EN powers both.
+		 */
+		dac: audio-codec@30 {
+			compatible = "hiby,cs43198-dual";
 			reg = <0x30>;
-			sound-name-prefix = "Right";
+			hiby,left-reg = <0x33>;
+		};
+	};
+
+	/*
+	 * The HBC3000, a Gowin GW1N FPGA: the I2S clock and frame master
+	 * and the output switches (sa_sound_hbc3000.sh). Loaded over JTAG
+	 * with /lib/firmware/hbc3000.fw; then the JTAG pins carry its SPI,
+	 * and TDO is its run line.
+	 */
+	hbc3000: fpga {
+		compatible = "hiby,hbc3000";
+		power-gpios = <&gpf 15 GPIO_ACTIVE_HIGH>;
+		tck-gpios = <&gpa 31 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		tms-gpios = <&gpa 28 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		tdi-gpios = <&gpa 30 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		tdo-gpios = <&gpa 29 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+	};
+
+	/*
+	 * The sound card (x1600_hiby_r3proii_sound_card.c): DAC_PWR_EN
+	 * PF13; mutes LO_PO_MUTE PF12 and PO_BAL_MUTE PF09, high = muted.
+	 * Its PO_HP_MUTE, PF10, is the MP2731's OTG enable here: on the
+	 * stock system mp2731.ko takes PF10 first and the card's request
+	 * of it fails.
+	 */
+	sound {
+		compatible = "hiby,r3proii-sound";
+		hiby,cpu-dai = <&i2s>;
+		hiby,platform = <&aic>;
+		hiby,codec = <&dac>;
+		hiby,hbc3000 = <&hbc3000>;
+		dac-power-gpios = <&gpf 13 GPIO_ACTIVE_HIGH>;
+		mute-gpios = <&gpf 12 GPIO_ACTIVE_HIGH>, <&gpf 9 GPIO_ACTIVE_HIGH>;
+	};
+
+	/*
+	 * Output detection, as the stock kernel's built-in sa_sound_switch:
+	 * /sys/class/switch/headset (SADC channel 1, plugged below 2000 mV)
+	 * and /sys/class/switch/balance (PC24, high when plugged).
+	 */
+	sa_sound_switch {
+		compatible = "hiby,sound-switch";
+		poll-interval = <200>;
+
+		headset {
+			hiby,adc-channel = <1>;
+			hiby,plugged-mv = <0 2000>;
 		};
 
-		dac_left: audio-codec@33 {
-			compatible = "cirrus,cs43198";
-			reg = <0x33>;
-			sound-name-prefix = "Left";
+		balance {
+			gpios = <&gpc 24 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		};
+	};
+
+	/* the headset remote on SADC channel 2, biased by aldo4 (sa_earpods_adc.sh) */
+	earpods_adc {
+		compatible = "hiby,earpods-adc";
+		hiby,adc-channel = <2>;
+		hiby,switch = "headset";
+		mic-supply = <&reg_mic>;
+		poll-interval = <10>;
+		hiby,play-pause-mv = <0 10>;
+		hiby,volume-up-mv = <50 250>;
+		hiby,volume-down-mv = <350 550>;
+		hiby,hold-ms = <500>;
+		hiby,repeat-ms = <200>;
+		hiby,click-gap-ms = <500>;
+	};
+
+	/* the key ladder on SADC channel 0, idle at 3300 mV */
+	adc-keys {
+		compatible = "hiby,adc-keys";
+		hiby,adc-channel = <0>;
+		poll-interval = <100>;
+		hiby,deviation-mv = <100>;
+
+		key-play {
+			label = "Play";
+			linux,code = <KEY_PLAYPAUSE>;
+			hiby,voltage-mv = <0>;
+		};
+
+		key-volume-down {
+			label = "Volume Down";
+			linux,code = <KEY_VOLUMEDOWN>;
+			hiby,voltage-mv = <1115>;
+		};
+
+		key-volume-up {
+			label = "Volume Up";
+			linux,code = <KEY_VOLUMEUP>;
+			hiby,voltage-mv = <1700>;
+		};
+
+		key-next {
+			label = "Next";
+			linux,code = <KEY_NEXTSONG>;
+			hiby,voltage-mv = <2200>;
 		};
 	};
 
@@ -137,42 +221,19 @@
 		spi-cs-gpios = <&gpb 4 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
 		spi-sck-gpios = <&gpa 0 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
 		spi-mosi-gpios = <&gpa 1 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
-		/* vcc-supply/vccio-supply: the AXP2101's BLDO1/BLDO2, no driver yet */
+		vcc-supply = <&reg_lcd_vcc>;
+		vccio-supply = <&reg_lcd_vccio>;
 	};
 
 	/* Wi-Fi reset line (BCM WL_REG_ON on PF02, cywdhd.sh) */
 	wifi_pwrseq: wifi-pwrseq {
 		compatible = "mmc-pwrseq-simple";
-		reset-gpios = <&gpf 2 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+		reset-gpios = <&gpf 2 GPIO_ACTIVE_LOW>;
 		post-power-on-delay-ms = <50>;
 	};
 };
 
-/*
- * Port F, for the SD power, Wi-Fi/Bluetooth and the HBC3000. The driver
- * finds a port's registers by its place among the gpio-controller children
- * (port n at 0x10010000 + n * 0x100), so port E keeps port F at 5, and the
- * pins at the stock numbers (PF00 = 160). No port E pin is used. Port F
- * has no interrupt line.
- */
 &pinctrl {
-	ingenic,num-chips = <6>;
-
-	gpe: gpe {
-		gpio-controller;
-		#gpio-cells = <3>;
-		#ingenic,pincfg-cells = <3>;
-		#ingenic,pinmux-cells = <2>;
-	};
-
-	gpf: gpf {
-		gpio-controller;
-		#gpio-cells = <3>;
-		#ingenic,pincfg-cells = <3>;
-		#ingenic,pinmux-cells = <2>;
-		ingenic,pull-bitmap = <0xffffffff>;
-	};
-
 	/*
 	 * The LCD bus: RGB666 wired to the top 6 bits of each colour of the
 	 * 24-bit bus (PA02-PA07, PA10-PA15, PA18-PA23), PCLK PA24, VSYNC,
@@ -190,12 +251,19 @@
 	};
 
 	/*
-	 * Only the I2S transmit pins: PB25 data, PB26 MCLK, PB27 BCLK, PB28
-	 * LRCLK (soc_aic.c). PB21-PB24 of the usual aic_pb group are GPIOs.
+	 * Only the I2S transmit pins: PB25 data, PB27 BCLK, PB28 LRCLK, the
+	 * clocks in from the HBC3000. PB21-PB24 of the usual aic_pb group
+	 * are GPIOs.
 	 */
 	r3_i2s_tx: r3-i2s-tx {
-		ingenic,pinmux = <&gpb 25 28>;
+		ingenic,pinmux = <&gpb 25 25 &gpb 27 28>;
 		ingenic,pinmux-funcsel = <PINCTL_FUNCTION0>;
+	};
+
+	/* PB26, MCLK, held low as by soc_aic.c: the HBC3000 has its own */
+	r3_i2s_mclk_off: r3-i2s-mclk-off {
+		ingenic,pinmux = <&gpb 26 26>;
+		ingenic,pinmux-funcsel = <PINCTL_FUNCLOLVL>;
 	};
 };
 
@@ -262,6 +330,62 @@
 	pinctrl-0 = <&i2c0_pb>;
 	clock-frequency = <400000>;
 
+	/* AXP2101 power management (axp2101.sh) */
+	pmic@34 {
+		compatible = "x-powers,axp2101";
+		reg = <0x34>;
+		/* IRQ on PB23: not used, the driver polls */
+		x-powers,charge-voltage-mv = <4400>;
+		x-powers,charge-term-current-ma = <100>;
+
+		/*
+		 * Only the rails Linux switches. The others (dcdc1-4, aldo3,
+		 * and those of parts without a driver) have no node, so the
+		 * regulator core leaves them as the boot loader set them.
+		 */
+		regulators {
+			reg_lcd_vcc: bldo1 {
+				regulator-name = "lcd-vcc";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+
+			reg_lcd_vccio: bldo2 {
+				regulator-name = "lcd-vccio";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+
+			/* the touch panel's supply (gt9xx_touch.sh) */
+			reg_touch: aldo2 {
+				regulator-name = "touch";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+
+			/* the headset microphone's bias (sa_earpods_adc.sh) */
+			reg_mic: aldo4 {
+				regulator-name = "headset-mic";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+		};
+	};
+
+	/*
+	 * AW95016 GPIO expander: the stock "port F" (PF00-PF15 = GPIOs
+	 * 160-175 of the 4.4 kernel, gpio_aw95016_add.sh). The X1600 itself
+	 * has only ports A-D. Reset PA09; its interrupt on PA08 is not used,
+	 * as on the stock system.
+	 */
+	gpf: gpio@20 {
+		compatible = "awinic,aw95016";
+		reg = <0x20>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		reset-gpios = <&gpa 9 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+	};
+
 	typec@22 {
 		compatible = "fcs,fusb302";
 		reg = <0x22>;
@@ -301,9 +425,8 @@
 };
 
 /*
- * GT9xx touch on PB19/PB20, 400 kHz: IRQ PA16, reset PA17, 480x720
- * (gt9xx_touch.sh). Its supply is the AXP2101's aldo2, which nothing here
- * switches on, so it only answers if the boot loader left aldo2 on.
+ * GT9xx touch on PB19/PB20, 400 kHz: IRQ PA16, reset PA17, 480x720, supply
+ * the AXP2101's aldo2 (gt9xx_touch.sh).
  */
 &i2c1 {
 	status = "okay";
@@ -320,6 +443,7 @@
 		reset-gpios = <&gpa 17 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
 		touchscreen-size-x = <480>;
 		touchscreen-size-y = <720>;
+		AVDD28-supply = <&reg_touch>;
 	};
 };
 
@@ -400,9 +524,9 @@
 	status = "okay";
 };
 
-/* the CS43198s hang off the I2S; see the sound card note at the top */
+/* the I2S to the HBC3000 and the CS43198s; see the sound node */
 &aic {
 	status = "okay";
 	pinctrl-names = "default";
-	pinctrl-0 = <&r3_i2s_tx>;
+	pinctrl-0 = <&r3_i2s_tx &r3_i2s_mclk_off>;
 };

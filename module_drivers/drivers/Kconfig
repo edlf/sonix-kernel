@@ -50,6 +50,7 @@ source "module_drivers/drivers/video/logo-ingenic/Kconfig"
 
 menu "Touchscreen Drivers"
 source "module_drivers/drivers/input/touchscreen/Kconfig"
+source "module_drivers/drivers/input/keyboard/Kconfig"
 endmenu
 endmenu
 
@@ -96,7 +97,7 @@ comment "[MFD] Multi Function Device Drivers"
 source "module_drivers/drivers/mfd/Kconfig"
 
 comment "[Power] power and regulator Drivers"
-#source "module_drivers/drivers/power/Kconfig"
+source "module_drivers/drivers/power/supply/Kconfig"
 #source "module_drivers/drivers/regulator/Kconfig"
 
 source "module_drivers/drivers/crypto/Kconfig"

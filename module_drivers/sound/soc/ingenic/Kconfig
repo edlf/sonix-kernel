@@ -59,21 +59,21 @@ config SND_ASOC_INGENIC_AIC
 
 config SND_X1600_AIC_IF_SEND_INVALID_DATA
 	bool "Empty data needs to be transmitted first"
-	depends on SOC_X1600 && SND_ASOC_INGENIC_HALLEY6
+	depends on SOC_X1600 && (SND_ASOC_INGENIC_HALLEY6 || SND_ASOC_INGENIC_HIBY_R1)
         default y
 	help
 		Does the external codec need to transmit null data to stable transmission before transmitting valid data
 
 config SND_X1600_AIC_IF_SEND_INVALID_DATA_EVERYTIME
 	bool "Empty data is transmitted first for each playback"
-	depends on SOC_X1600 && SND_ASOC_INGENIC_HALLEY6
+	depends on SOC_X1600 && (SND_ASOC_INGENIC_HALLEY6 || SND_ASOC_INGENIC_HIBY_R1)
 	default n
 	help
 	       If this option is not selected, only the first play after power on will transmit empty data to stable state
 
 config SND_X1600_AIC_SEND_INVALID_DATA_TIME_MS
 	int "Length of time to transmit null data (in MS)"
-	depends on SOC_X1600 && SND_ASOC_INGENIC_HALLEY6
+	depends on SOC_X1600 && (SND_ASOC_INGENIC_HALLEY6 || SND_ASOC_INGENIC_HIBY_R1)
 	range 0 720
 	default 120
 	help
@@ -314,6 +314,28 @@ choice
 	select SND_ASOC_INGENIC_AIC_I2S
 	select SND_ASOC_INGENIC_AIC_I2S_TLOOP
 	select SND_ASOC_INGENIC_MONO_RIGHT
+
+	config SND_ASOC_INGENIC_HIBY_R1
+	bool "Audio support for the HiBy R1 (CS43131)"
+	select SND_ASOC_INGENIC_AIC
+	select SND_ASOC_PDMA
+	select SND_ASOC_INGENIC_AIC_I2S
+	select SND_SOC_CS43130
+	help
+	  The sound card of the HiBy R1: the X1600 I2S controller as
+	  master and the CS43131 DAC, "hiby-sound-card".
+
+	config SND_ASOC_INGENIC_HIBY_R3PROII
+	bool "Audio support for the HiBy R3 Pro II (HBC3000 + 2x CS43198)"
+	select SND_ASOC_INGENIC_AIC
+	select SND_ASOC_PDMA
+	select SND_ASOC_INGENIC_AIC_I2S
+	select I2C
+	help
+	  The sound card of the HiBy R3 Pro II, "hiby-sound-card": the X1600
+	  I2S controller as slave of the HBC3000 FPGA, which makes the
+	  clocks and switches the outputs, and two CS43198 DACs. The FPGA
+	  needs its configuration, hbc3000.fw, from the firmware loader.
 
 	config SND_ASOC_INGENIC_X1600_IRIS
         bool "Audio support for x1600 iris board"

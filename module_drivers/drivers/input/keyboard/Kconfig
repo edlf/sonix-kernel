@@ -1,0 +1,22 @@
+config HIBY_ADC_KEYS
+	tristate "HiBy R1 / R3 Pro II ADC keys"
+	depends on MFD_INGENIC_SADC_AUX && OF
+	help
+	  The keys of the HiBy R1 and R3 Pro II on a resistor ladder read
+	  through an SADC AUX channel, reported as "jz adc keyboard".
+
+config HIBY_SOUND_SWITCH
+	tristate "HiBy R1 / R3 Pro II output detection"
+	depends on MFD_INGENIC_SADC_AUX && OF && GPIOLIB
+	help
+	  What is plugged into the outputs of the HiBy R1 and R3 Pro II,
+	  read from a pin or an SADC AUX channel, as the switch class of
+	  the 4.4 kernel's sa_sound_switch: /sys/class/switch/NAME/state.
+
+config HIBY_EARPODS_ADC
+	tristate "HiBy R1 / R3 Pro II headset remote"
+	depends on MFD_INGENIC_SADC_AUX && OF
+	depends on HIBY_SOUND_SWITCH
+	help
+	  The buttons of a wired headset remote on an SADC AUX channel,
+	  reported as "earpods_adc", as by the 4.4 kernel's sa_earpods_adc.

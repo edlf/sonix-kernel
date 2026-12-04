@@ -70,6 +70,8 @@
 #define PCA957X_TYPE		BIT(13)
 #define PCAL653X_TYPE		BIT(14)
 #define PCA_TYPE_MASK		GENMASK(15, 12)
+/* AW95016: a set direction bit makes the pin an output, unlike the PCA953x */
+#define PCA_DIR_INVERTED	BIT(16)
 
 #define PCA_CHIP_TYPE(x)	((x) & PCA_TYPE_MASK)
 
@@ -113,6 +115,8 @@ static const struct i2c_device_id pca953x_id[] = {
 	{ "tca9539", 16 | PCA953X_TYPE | PCA_INT, },
 	{ "tca9554", 8  | PCA953X_TYPE | PCA_INT, },
 	{ "xra1202", 8  | PCA953X_TYPE },
+	/* Awinic AW95016, the GPIO expander of the HiBy R3 Pro II */
+	{ "aw95016", 16 | PCA953X_TYPE | PCA_INT | PCA_DIR_INVERTED, },
 	{ }
 };
 MODULE_DEVICE_TABLE(i2c, pca953x_id);
@@ -517,6 +521,16 @@ static int pca953x_read_regs(struct pca953x_chip *chip, int reg, unsigned long *
 	return 0;
 }
 
+/* The input lines, as a bitmap. */
+static int pca953x_read_inputs(struct pca953x_chip *chip, unsigned long *inputs)
+{
+	int ret = pca953x_read_regs(chip, chip->regs->direction, inputs);
+
+	if (!ret && (chip->driver_data & PCA_DIR_INVERTED))
+		bitmap_complement(inputs, inputs, chip->gpio_chip.ngpio);
+	return ret;
+}
+
 static int pca953x_gpio_direction_input_unlocked(struct gpio_chip *gc,
 						 unsigned int off)
 {
@@ -524,7 +538,8 @@ static int pca953x_gpio_direction_input_unlocked(struct gpio_chip *gc,
 	u8 dirreg = chip->recalc_addr(chip, chip->regs->direction, off);
 	u8 bit = BIT(off % BANK_SZ);
 
-	return regmap_write_bits(chip->regmap, dirreg, bit, bit);
+	return regmap_write_bits(chip->regmap, dirreg, bit,
+				 chip->driver_data & PCA_DIR_INVERTED ? 0 : bit);
 }
 
 static int pca953x_gpio_direction_input(struct gpio_chip *gc, unsigned int off)
@@ -553,7 +568,8 @@ static int pca953x_gpio_direction_output(struct gpio_chip *gc,
 		return ret;
 
 	/* then direction */
-	return regmap_write_bits(chip->regmap, dirreg, bit, 0);
+	return regmap_write_bits(chip->regmap, dirreg, bit,
+				 chip->driver_data & PCA_DIR_INVERTED ? bit : 0);
 }
 
 static int pca953x_gpio_get_value(struct gpio_chip *gc, unsigned off)
@@ -596,7 +612,7 @@ static int pca953x_gpio_get_direction(struct gpio_chip *gc, unsigned off)
 	if (ret < 0)
 		return ret;
 
-	if (reg_val & bit)
+	if (!(reg_val & bit) == !!(chip->driver_data & PCA_DIR_INVERTED))
 		return GPIO_LINE_DIRECTION_IN;
 
 	return GPIO_LINE_DIRECTION_OUT;
@@ -778,7 +794,7 @@ static void pca953x_irq_bus_sync_unlock(struct irq_data *d)
 	}
 
 	/* Switch direction to input if needed */
-	ret = pca953x_read_regs(chip, chip->regs->direction, reg_direction);
+	ret = pca953x_read_inputs(chip, reg_direction);
 	if (ret)
 		goto out;
 
@@ -887,7 +903,7 @@ static bool pca953x_irq_pending(struct pca953x_chip *chip, unsigned long *pendin
 	}
 
 	/* Remove output pins from the equation */
-	ret = pca953x_read_regs(chip, chip->regs->direction, reg_direction);
+	ret = pca953x_read_inputs(chip, reg_direction);
 	if (ret)
 		return false;
 
@@ -990,7 +1006,7 @@ static int pca953x_irq_setup(struct pca953x_chip *chip, int irq_base)
 	 * interrupt.  We have to rely on the previous read for
 	 * this purpose.
 	 */
-	ret = pca953x_read_regs(chip, chip->regs->direction, reg_direction);
+	ret = pca953x_read_inputs(chip, reg_direction);
 	if (ret)
 		return ret;
 	bitmap_and(chip->irq_stat, irq_stat, reg_direction, gc->ngpio);
@@ -1392,6 +1408,8 @@ static const struct of_device_id pca953x_dt_ids[] = {
 	{ .compatible = "onnn,pca9655", .data = OF_953X(16, PCA_INT), },
 
 	{ .compatible = "exar,xra1202", .data = OF_953X( 8, 0), },
+
+	{ .compatible = "awinic,aw95016", .data = OF_953X(16, PCA_INT | PCA_DIR_INVERTED), },
 	{ }
 };
 

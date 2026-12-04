@@ -166,32 +166,44 @@ restart:
 	return sadc_volt;
 }
 
-int ingenic_adc_aux_open(struct inode *inode, struct file *filp)
+/*
+ * The SADC's power bit is shared by every channel: one count for the misc
+ * devices and ingenic_adc_aux_read_mv() together.
+ */
+static atomic_t sadc_power_ref = ATOMIC_INIT(0);
+
+static void sadc_power_get(void)
 {
 	uint16_t val;
-	struct miscdevice *dev = filp->private_data;
-	struct ingenic_adc_aux *axu = container_of(dev, struct ingenic_adc_aux, mdev);
 
-	if (atomic_inc_return(&axu->clk_ref) == 1) {
+	if (atomic_inc_return(&sadc_power_ref) == 1) {
 		val = *(volatile unsigned int *)(SADC_ENA);
 		val &= ~BIT(15);
 		*(volatile unsigned int *)(SADC_ENA) = val; //power on sadc.
 		msleep(2);
 	}
+}
+
+static void sadc_power_put(void)
+{
+	uint16_t val;
+
+	if (atomic_dec_return(&sadc_power_ref) == 0) {
+		val = *(volatile unsigned int *)(SADC_ENA);
+		val |= BIT(15);
+		*(volatile unsigned int *)(SADC_ENA) = val; //power down sadc.
+	}
+}
+
+int ingenic_adc_aux_open(struct inode *inode, struct file *filp)
+{
+	sadc_power_get();
 	return 0;
 }
 
 int ingenic_adc_aux_release(struct inode *inode, struct file *filp)
 {
-	uint16_t val;
-	struct miscdevice *dev = filp->private_data;
-	struct ingenic_adc_aux *axu = container_of(dev, struct ingenic_adc_aux, mdev);
-
-	if (atomic_dec_return(&axu->clk_ref) == 0) {
-		val = *(volatile unsigned int *)(SADC_ENA);
-		val |= BIT(15);
-		*(volatile unsigned int *)(SADC_ENA) = val; //power down sadc.
-	}
+	sadc_power_put();
 	return 0;
 }
 
@@ -275,7 +287,9 @@ int ingenic_adc_aux_read_mv(unsigned int channel)
 		mutex_unlock(&aux_read_lock);
 		return -EPROBE_DEFER;
 	}
+	sadc_power_get();
 	mv = ingenic_adc_aux_sample_volt(channel, aux);
+	sadc_power_put();
 	mutex_unlock(&aux_read_lock);
 
 	/* a timeout comes back from sample_volt as a huge unsigned value */

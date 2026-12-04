@@ -1,0 +1,9 @@
+config HIBY_AXP2101
+	tristate "X-Powers AXP2101 PMIC (HiBy R1, R3 Pro II)"
+	depends on I2C && OF
+	depends on POWER_SUPPLY && REGULATOR
+	select REGMAP_I2C
+	help
+	  The AXP2101 of the HiBy R1 and R3 Pro II: its regulators, the
+	  battery charger and fuel gauge ("axp_battery", "usb", "ac"),
+	  and power off.

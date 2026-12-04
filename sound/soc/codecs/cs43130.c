@@ -2507,13 +2507,22 @@ static int cs43130_i2c_probe(struct i2c_client *client)
 	init_completion(&cs43130->pll_rdy);
 	init_completion(&cs43130->hpload_evt);
 
-	ret = devm_request_threaded_irq(&client->dev, client->irq,
-					NULL, cs43130_irq_thread,
-					IRQF_ONESHOT | IRQF_TRIGGER_LOW,
-					"cs43130", cs43130);
-	if (ret != 0) {
-		dev_err(&client->dev, "Failed to request IRQ: %d\n", ret);
-		goto err;
+	/*
+	 * The interrupt is only needed for the PLL, the crystal and headphone
+	 * load detection. Without one, the MCLK must be 22.5792 or 24.576 MHz
+	 * (the PLL bypassed) and there is no crystal or load detection.
+	 */
+	if (client->irq > 0) {
+		ret = devm_request_threaded_irq(&client->dev, client->irq,
+						NULL, cs43130_irq_thread,
+						IRQF_ONESHOT | IRQF_TRIGGER_LOW,
+						"cs43130", cs43130);
+		if (ret != 0) {
+			dev_err(&client->dev, "Failed to request IRQ: %d\n", ret);
+			goto err;
+		}
+	} else {
+		dev_info(&client->dev, "no IRQ: external MCLK only\n");
 	}
 
 	cs43130->mclk_int_src = CS43130_MCLK_SRC_RCO;

@@ -9,19 +9,7 @@
  *
  * Nodes are only given to parts that have a driver in this tree. What has
  * none yet is described in comments, so the pins are not lost:
- *   - AXP2101 PMIC on i2c0 at 0x34, IRQ on PB23: no driver. Regulators the
- *     stock system switches on its own: bldo1/bldo2 (LCD vcc/vccio, 3.0 V),
- *     aldo2 (touch), aldo4 (headset remote). U-Boot leaves bldo1/2 on.
- *   - CST8xx touch on i2c1 at 0x15, IRQ PA16, reset PA17, 480x800, aldo2:
- *     no driver (hynitron_cstxxx only knows the CST3xx).
- *   - Key ladder on SADC channel 0 (play 0 mV, vol- 1000 mV, vol+ 1650 mV,
- *     idle 3300 mV) and headset detect on channel 1, headset remote on
- *     channel 2: the X1600 SADC has no IIO driver here, so no adc-keys.
- *     (Channel 3, the panel ID, is read by the panel driver.)
- *   - The sound card: CS43131 on I2S, codec master clock 22.5792 MHz for
- *     44.1 kHz rates and 24.576 MHz for 48 kHz, AIC clock and frame master
- *     (x1600_hiby_r1_sound_card.c). The codec is described below; the
- *     machine driver is missing.
+ *   - SADC channel 3 is the panel ID: not read.
  *   - AIC8800D40 Wi-Fi/Bluetooth (X1600EN/HN units): no driver.
  */
 
@@ -29,6 +17,7 @@
 
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
 #include "x1600.dtsi"
 
 / {
@@ -133,6 +122,75 @@
 			VP-supply = <&reg_dac>;
 			VL-supply = <&reg_dac>;
 			VCP-supply = <&reg_dac>;
+			VD-supply = <&reg_dac>;
+			/* INT is not wired: no IRQ, MCLK from the X1600 */
+		};
+	};
+
+	/* the X1600 I2S as master, MCLK out on PB26, and the CS43131 */
+	sound {
+		compatible = "hiby,r1-sound";
+		hiby,cpu-dai = <&i2s>;
+		hiby,platform = <&aic>;
+		hiby,codec = <&dac>;
+	};
+
+	/*
+	 * Headset detect on SADC channel 1, plugged while 2800-3300 mV, as
+	 * the stock kernel's built-in sa_sound_switch: /sys/class/switch/
+	 * headset.
+	 */
+	sa_sound_switch {
+		compatible = "hiby,sound-switch";
+		poll-interval = <200>;
+
+		headset {
+			hiby,adc-channel = <1>;
+			hiby,plugged-mv = <2800 3300>;
+		};
+	};
+
+	/* the headset remote on SADC channel 2, biased by aldo4 (sa_earpods_adc.sh) */
+	earpods_adc {
+		compatible = "hiby,earpods-adc";
+		hiby,adc-channel = <2>;
+		hiby,switch = "headset";
+		mic-supply = <&reg_mic>;
+		poll-interval = <10>;
+		hiby,play-pause-mv = <0 10>;
+		hiby,volume-up-mv = <50 250>;
+		hiby,volume-down-mv = <350 550>;
+		hiby,hold-ms = <500>;
+		hiby,repeat-ms = <200>;
+		hiby,click-gap-ms = <500>;
+	};
+
+	/* the key ladder on SADC channel 0, idle at 3300 mV */
+	adc-keys {
+		compatible = "hiby,adc-keys";
+		hiby,adc-channel = <0>;
+		poll-interval = <100>;
+		hiby,deviation-mv = <100>;
+
+		key-play {
+			label = "Play";
+			linux,code = <KEY_PLAYPAUSE>;
+			hiby,voltage-mv = <0>;
+			hiby,double-click-code = <KEY_PREVIOUSSONG>;
+		};
+
+		key-volume-down {
+			label = "Volume Down";
+			linux,code = <KEY_VOLUMEDOWN>;
+			hiby,voltage-mv = <1000>;
+			hiby,double-click-code = <KEY_VOLUMEUP>;
+		};
+
+		key-volume-up {
+			label = "Volume Up";
+			linux,code = <KEY_VOLUMEUP>;
+			hiby,voltage-mv = <1650>;
+			hiby,double-click-code = <KEY_VOLUMEDOWN>;
 		};
 	};
 
@@ -148,7 +206,8 @@
 		spi-mosi-gpios = <&gpa 1 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
 		/* below 1000 mV: the LG35583, else the ST7701S */
 		hiby,id-adc-channel = <3>;
-		/* vcc-supply/vccio-supply: the AXP2101's BLDO1/BLDO2, no driver yet */
+		vcc-supply = <&reg_lcd_vcc>;
+		vccio-supply = <&reg_lcd_vccio>;
 	};
 
 	/* Wi-Fi reset line (BCM WL_REG_ON on PB03, cywdhd.r1) */
@@ -222,6 +281,51 @@
 	pinctrl-0 = <&i2c0_pa>;
 	clock-frequency = <400000>;
 
+	/* AXP2101 power management (axp2101.sh) */
+	pmic@34 {
+		compatible = "x-powers,axp2101";
+		reg = <0x34>;
+		/* IRQ on PB23: not used, the driver polls */
+		x-powers,charge-voltage-mv = <4400>;
+		x-powers,charge-term-current-ma = <100>;
+		/* as axp2101.sh: DCDC3 in PWM, DCDC4 by SoC (X1600E 1.2 V, EN/HN 1.8 V) */
+		x-powers,dcdc3-forced-pwm;
+		x-powers,dcdc4-by-soc-id;
+
+		/*
+		 * Only the rails Linux switches. The others (dcdc1-4, aldo3,
+		 * and those of parts without a driver) have no node, so the
+		 * regulator core leaves them as the boot loader set them.
+		 */
+		regulators {
+			reg_lcd_vcc: bldo1 {
+				regulator-name = "lcd-vcc";
+				regulator-min-microvolt = <3000000>;
+				regulator-max-microvolt = <3000000>;
+			};
+
+			reg_lcd_vccio: bldo2 {
+				regulator-name = "lcd-vccio";
+				regulator-min-microvolt = <3000000>;
+				regulator-max-microvolt = <3000000>;
+			};
+
+			/* the touch panel's supply (cst8xx_touch.sh, axp2101.sh) */
+			reg_touch: aldo2 {
+				regulator-name = "touch";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+
+			/* the headset microphone's bias (sa_earpods_adc.sh) */
+			reg_mic: aldo4 {
+				regulator-name = "headset-mic";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+		};
+	};
+
 	fuel-gauge@62 {
 		compatible = "cellwise,cw2015";
 		reg = <0x62>;
@@ -245,6 +349,18 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c1_pb_f0>;
 	clock-frequency = <400000>;
+
+	/* CST8xx touch: IRQ PA16, reset PA17, 480x800, aldo2 (cst8xx_touch.sh) */
+	touchscreen@15 {
+		compatible = "hynitron,cst8xx";
+		reg = <0x15>;
+		interrupt-parent = <&gpa>;
+		interrupts = <16 IRQ_TYPE_EDGE_FALLING INGENIC_GPIO_NOBIAS>;
+		reset-gpios = <&gpa 17 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+		vdd-supply = <&reg_touch>;
+		touchscreen-size-x = <480>;
+		touchscreen-size-y = <800>;
+	};
 };
 
 /* the backlight and the two LEDs */
@@ -323,7 +439,7 @@
 };
 
 /*
- * The CS43131 hangs off the I2S; see the sound card note at the top. Only
+ * The CS43131 hangs off the I2S (the sound node above). Only
  * the transmit pins are I2S: PB25 data, PB26 MCLK, PB27 BCLK, PB28 LRCLK
  * (soc_aic.c). PB21-PB24 of the usual aic_pb group are GPIOs on the R1.
  */

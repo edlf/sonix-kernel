@@ -15,3 +15,10 @@ config TOUCHSCREEN_MXT336U
       default n
       help
         MicroChip MXT336U TouchScreen driver implemented by Ingenic for Robam.
+
+config TOUCHSCREEN_HIBY_CST8XX
+	tristate "Hynitron CST8xx touch panel of the HiBy R1"
+	depends on I2C && OF && INPUT
+	help
+	  The CST8xx touch panel of the HiBy R1, as "hyn_ts", as by the 4.4
+	  kernel's cst8xx_touch.
