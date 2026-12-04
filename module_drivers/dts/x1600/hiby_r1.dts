@@ -211,6 +211,17 @@
 	};
 
 	/* Wi-Fi reset line (BCM WL_REG_ON on PB03, cywdhd.r1) */
+	/*
+	 * BCM43430 Bluetooth power (BT_REG_ON PB04, BT_WAKE PB05, cywdhd.sh); the
+	 * controller is on uart0, ttyS0, loaded by brcm_patchram_plus.
+	 */
+	bt-power {
+		compatible = "hiby,bt-power";
+		shutdown-gpios = <&gpb 4 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		device-wakeup-gpios = <&gpb 5 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		hiby,sdio-host = <&msc0>;
+	};
+
 	wifi_pwrseq: wifi-pwrseq {
 		compatible = "mmc-pwrseq-simple";
 		reset-gpios = <&gpb 3 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
@@ -218,8 +229,11 @@
 	};
 };
 
+/* Bluetooth: TX, RX, CTS, RTS on PB07-PB10, as on the stock kernel */
 &uart0 {
-	status = "disabled";
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0_pb>;
 };
 
 &uart1 {
@@ -397,7 +411,8 @@
 &msc0 {
 	status = "okay";
 	pinctrl-names = "default";
-	pinctrl-0 = <&msc0_4bit_f0>;
+	/* and the 32 kHz LPO on PC26, which Wi-Fi and Bluetooth both need */
+	pinctrl-0 = <&msc0_4bit_f0>, <&rtc32k_enable>;
 	bus-width = <4>;
 	max-frequency = <40000000>;
 	voltage-ranges = <1800 3300>;

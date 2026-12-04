@@ -49,3 +49,11 @@ config BCM_4345C5_RFKILL
 	help
 	Creates an rfkill entry in sysfs for power control of Bluetooth
 	bcm-xxxx chips.
+
+config HIBY_BT_POWER
+	tristate "Bluetooth power of the HiBy R1 and R3 Pro II"
+	depends on RFKILL && OF && MMC
+	help
+	  The BCM43430's Bluetooth power enable as an rfkill named
+	  "bluetooth", for brcm_patchram_plus on the UART, and the
+	  module vendor ("chipvendor") the player picks the patch by.
