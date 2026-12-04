@@ -63,6 +63,8 @@
 	/* PC31: power, low while pressed; PC28: previous track, high while pressed */
 	gpio_keys: gpio-keys {
 		compatible = "gpio-keys";
+		/* the input device's name, as on 4.4: the player finds it by it */
+		label = "md-gpio-keys";
 
 		power {
 			label = "power";
