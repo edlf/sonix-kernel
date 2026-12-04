@@ -37,6 +37,7 @@
 #include <linux/device.h>
 #include <linux/gpio/consumer.h>
 #include <linux/mmc/card.h>
+#include <linux/mmc/host.h>
 #include <linux/mmc/sdio_func.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
@@ -204,6 +205,22 @@ static bool hiby_bt_wait_card(struct hiby_bt_power *bt, bool present)
 	return false;
 }
 
+// brcmfmac marks the host non-removable when it probes (brcmf_sdiod_host_fixup,
+// so a resume does not lose the card) and leaves it so after it is unloaded.
+// The MMC core never removes the card of a non-removable host: once WL_REG_ON
+// drops, the card would stay registered, stale, and at the next power-on every
+// probe of it would fail. Undone before the card is let go, as aic8800_bsp
+// does for its own.
+static void hiby_bt_allow_removal(struct hiby_bt_power *bt)
+{
+	struct mmc_card *card = hiby_bt_get_card(bt);
+
+	if (!card)
+		return;
+	card->host->caps &= ~MMC_CAP_NONREMOVABLE;
+	put_device(&card->dev);
+}
+
 static int hiby_bt_wifi_set(struct hiby_bt_power *bt, bool on)
 {
 	if (on == bt->wifi_on)
@@ -230,6 +247,7 @@ static int hiby_bt_wifi_set(struct hiby_bt_power *bt, bool on)
 		if (!hiby_bt_wait_card(bt, true))
 			dev_warn(bt->dev, "no SDIO card after power on\n");
 	} else {
+		hiby_bt_allow_removal(bt);
 		ingenic_mmc_manual_detect(bt->sdio_index, 0);
 		if (!hiby_bt_wait_card(bt, false))
 			dev_warn(bt->dev, "the SDIO card is still there\n");
