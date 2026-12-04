@@ -376,6 +376,7 @@ struct axp2101 {
 	bool charge_blocked;		// charge_control_limit_max = 100
 	bool charging_off;		// "charger" = 0
 	bool dcdc3_pwm;
+	unsigned int cv_sel;		// REG64h, x-powers,charge-voltage-mv
 
 	u16 vbat;			// mV, the last voltage in range
 	u8 soc;				// percent
@@ -1175,7 +1176,8 @@ static void axp2101_setup_charger(struct axp2101 *axp)
 	iterm = clamp_val(iterm, 25, 375);
 
 	regmap_update_bits(map, AXP_TS_CTRL, 0x0a, 0);
-	regmap_update_bits(map, AXP_CV, 0x07, axp_cv_sel(axp->dev, cv));
+	axp->cv_sel = axp_cv_sel(axp->dev, cv);
+	regmap_update_bits(map, AXP_CV, 0x07, axp->cv_sel);
 	regmap_update_bits(map, AXP_BTN_CHG_CV, 0x07, 3);
 	regmap_update_bits(map, AXP_CHGLED, 0x07, 0);
 	regmap_write(map, AXP_LOW_WARN, (LOW_WARN1 - 5) << 4 | LOW_WARN2);
@@ -1289,7 +1291,10 @@ err_psy:
 
 // At power off and restart: the ADC in its low-rate mode for the battery
 // alone (REG36h bit 7), charging on, and the charge current for while the
-// player is off.
+// player is off. The charge voltage goes back to the device tree's first:
+// userspace may have lowered it below the battery (a charge limit), and the
+// charger on with its target below the battery makes the PMIC cut the power
+// when VBUS comes.
 static void axp2101_shutdown(struct i2c_client *client)
 {
 	struct axp2101 *axp = i2c_get_clientdata(client);
@@ -1297,6 +1302,7 @@ static void axp2101_shutdown(struct i2c_client *client)
 	cancel_delayed_work_sync(&axp->work);
 	regmap_write(axp->regmap, AXP_VBAT_H, 0);
 	axp_write(axp, AXP_TS_H, 0x80);
+	regmap_update_bits(axp->regmap, AXP_CV, 0x07, axp->cv_sel);
 	axp_charge_release(axp);
 	axp_set_charge_current(axp, SHUTDOWN_CURRENT_MA);
 }
