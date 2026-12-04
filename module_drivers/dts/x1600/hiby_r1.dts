@@ -78,7 +78,11 @@
 	};
 
 	/* PWM 0 on PC00, 30 kHz, 101 levels (pwm_backlight.sh) */
-	backlight: backlight {
+	/*
+	 * Named as on 4.4: the node name is the device name, so the player finds
+	 * it at /sys/class/backlight/backlight_pwm0.
+	 */
+	backlight: backlight_pwm0 {
 		compatible = "pwm-backlight";
 		pwms = <&pwm 0 33333>;
 		brightness-levels = <0 100>;

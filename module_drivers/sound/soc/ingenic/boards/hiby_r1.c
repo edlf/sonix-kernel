@@ -14,6 +14,29 @@
 // Port Switch" (0..5) the HiBy player sets. Here it is only kept: the codec
 // powers itself up and down with the streams.
 //
+// The card also has the controls of the 4.4 codec_cs43131 that the player
+// sets, which the upstream codec driver does not have (or has under other
+// names and ranges). They write the codec's registers through its regmap:
+//
+//   Left Playback Volume,   0..255, the raw attenuation in 0.5 dB steps (0 is
+//   Right Playback Volume   0 dB), into the PCM and the DSD volume of channel
+//                           A (left) or B (right), as on 4.4
+//   Digital Filter          0..3, the PCM filter: bit 7 slow roll-off, bit 6
+//                           phase compensated; 4 means 0, as on 4.4
+//   NOS_EN                  1: non-oversampling emulation, over the filter
+//   DOP_EN                  1: the next stream is DoP. At its prepare the DSD
+//                           path is switched on, fed from the serial port, at
+//                           the DSD speed of the DoP rate (176.4 kHz DSD64,
+//                           352.8 kHz DSD128), and the port reads 24 bits;
+//                           what upstream's ASP DoP DAI does, on the PCM DAI
+//                           the link uses. A PCM stream's prepare turns it
+//                           off again. The player sets it before opening
+//                           the stream.
+//
+// The 4.4 R1 driver set DSD128 for a 176.4 kHz DoP stream; DSD64 is what the
+// upstream driver and HiBy's own R3 Pro II driver (the same codec family)
+// set for it.
+//
 // MCLK is 22.5792 MHz for the 44.1 kHz rates and 24.576 MHz for the others,
 // the two the CS43131 takes without its PLL (which needs its interrupt, not
 // wired here). The bit clock is 64 fs.
@@ -33,30 +56,226 @@
 // CS43130_MCLK_SRC_EXT of the cs43130 driver.
 #define CS43130_MCLK_SRC_EXT	0
 
-static int output_port;
+// Registers and fields of the CS43131 (as in the cs43130 driver's cs43130.h).
+#define CS43131_SP_BITSIZE	0x01000c
+#define CS43131_ASP_BITSIZE	0x03	// bits 1:0; 1 = 24 bits
+#define CS43131_ASP_CH_1_SZ_EN	0x05000a
+#define CS43131_ASP_CH_2_SZ_EN	0x05000b
+#define CS43131_CH_BITSIZE	0x03	// bits 1:0; 2 = 24 bits
+#define CS43131_DSD_VOL_B	0x070000
+#define CS43131_DSD_VOL_A	0x070001
+#define CS43131_DSD_PATH_CTL_1	0x070002
+#define CS43131_DSD_MUTE	0x03
+#define CS43131_DSD_PATH_CTL_2	0x070004
+#define CS43131_DSD_SRC		0x60	// bits 6:5; 2 = the ASP
+#define CS43131_DSD_SRC_ASP	0x40
+#define CS43131_DSD_EN		0x10
+#define CS43131_DSD_SPEED	0x04	// 0 DSD64, 1 DSD128
+#define CS43131_PCM_FILT_OPT	0x090000
+#define CS43131_PCM_VOL_B	0x090001
+#define CS43131_PCM_VOL_A	0x090002
+#define CS43131_FILTER_HPF	0x02
+#define CS43131_FILTER_NOS	0x20
 
-static int output_port_get(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_value *ucontrol)
+struct hiby_r1 {
+	struct snd_soc_card card;
+	struct snd_soc_component *codec;	// from late_probe on
+	struct mutex lock;
+	int output_port;
+	int volume[2];		// left, right; -1 until the player sets them
+	unsigned int filter;	// 0..3
+	bool nos;
+	bool dop;
+};
+
+enum { HIBY_R1_LEFT, HIBY_R1_RIGHT, HIBY_R1_FILTER, HIBY_R1_NOS, HIBY_R1_DOP, HIBY_R1_PORT };
+
+static struct hiby_r1 *hiby_r1_from_kcontrol(struct snd_kcontrol *kcontrol)
 {
-	ucontrol->value.integer.value[0] = output_port;
+	return snd_soc_card_get_drvdata(snd_kcontrol_chip(kcontrol));
+}
+
+// Which control: its "shift" (HIBY_R1_CTL below).
+static int hiby_r1_ctl_id(struct snd_kcontrol *kcontrol)
+{
+	return ((struct soc_mixer_control *)kcontrol->private_value)->shift;
+}
+
+// With the lock held, and only once the codec is there.
+static void hiby_r1_write_volume(struct hiby_r1 *r1, int ch)
+{
+	if (!r1->codec || r1->volume[ch] < 0)
+		return;
+	snd_soc_component_write(r1->codec, ch == HIBY_R1_LEFT ? CS43131_PCM_VOL_A : CS43131_PCM_VOL_B,
+				r1->volume[ch]);
+	snd_soc_component_write(r1->codec, ch == HIBY_R1_LEFT ? CS43131_DSD_VOL_A : CS43131_DSD_VOL_B,
+				r1->volume[ch]);
+}
+
+static void hiby_r1_write_filter(struct hiby_r1 *r1)
+{
+	if (!r1->codec)
+		return;
+	snd_soc_component_write(r1->codec, CS43131_PCM_FILT_OPT,
+				r1->nos ? CS43131_FILTER_NOS | CS43131_FILTER_HPF :
+					  r1->filter << 6 | CS43131_FILTER_HPF);
+}
+
+static int hiby_r1_ctl_get(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_value *ucontrol)
+{
+	struct hiby_r1 *r1 = hiby_r1_from_kcontrol(kcontrol);
+	long *v = &ucontrol->value.integer.value[0];
+
+	int id = hiby_r1_ctl_id(kcontrol);
+
+	mutex_lock(&r1->lock);
+	switch (id) {
+	case HIBY_R1_LEFT:
+	case HIBY_R1_RIGHT:
+		*v = max(r1->volume[id], 0);
+		break;
+	case HIBY_R1_FILTER:
+		*v = r1->filter;
+		break;
+	case HIBY_R1_NOS:
+		*v = r1->nos;
+		break;
+	case HIBY_R1_DOP:
+		*v = r1->dop;
+		break;
+	case HIBY_R1_PORT:
+		*v = r1->output_port;
+		break;
+	}
+	mutex_unlock(&r1->lock);
 	return 0;
 }
 
-static int output_port_put(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_value *ucontrol)
+static int hiby_r1_ctl_put(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_value *ucontrol)
 {
-	int val = ucontrol->value.integer.value[0];
+	struct hiby_r1 *r1 = hiby_r1_from_kcontrol(kcontrol);
+	long v = ucontrol->value.integer.value[0];
+	int ch, changed = 0, id = hiby_r1_ctl_id(kcontrol);
 
-	if (val < 0 || val > 5)
-		return -EINVAL;
-	if (val == output_port)
-		return 0;
-	output_port = val;
-	return 1;
+	mutex_lock(&r1->lock);
+	switch (id) {
+	case HIBY_R1_LEFT:
+	case HIBY_R1_RIGHT:
+		ch = id;
+		v = clamp(v, 0L, 255L);
+		if (v != r1->volume[ch]) {
+			r1->volume[ch] = v;
+			hiby_r1_write_volume(r1, ch);
+			changed = 1;
+		}
+		break;
+	case HIBY_R1_FILTER:
+		if (v < 0 || v > 3)	// 4 is 0, as on 4.4
+			v = 0;
+		if (v != r1->filter) {
+			r1->filter = v;
+			hiby_r1_write_filter(r1);
+			changed = 1;
+		}
+		break;
+	case HIBY_R1_NOS:
+		if (!!v != r1->nos) {
+			r1->nos = !!v;
+			hiby_r1_write_filter(r1);
+			changed = 1;
+		}
+		break;
+	case HIBY_R1_DOP:
+		// applied at the next prepare
+		changed = !!v != r1->dop;
+		r1->dop = !!v;
+		break;
+	case HIBY_R1_PORT:
+		if (v < 0 || v > 5) {
+			mutex_unlock(&r1->lock);
+			return -EINVAL;
+		}
+		changed = v != r1->output_port;
+		r1->output_port = v;
+		break;
+	}
+	mutex_unlock(&r1->lock);
+	return changed;
 }
 
+// The id goes in as the shift: the control has no register of its own.
+#define HIBY_R1_CTL(xname, id, max) \
+	SOC_SINGLE_EXT(xname, SND_SOC_NOPM, id, max, 0, hiby_r1_ctl_get, hiby_r1_ctl_put)
+
 static const struct snd_kcontrol_new hiby_r1_controls[] = {
-	SOC_SINGLE_EXT("Output Port Switch", SND_SOC_NOPM, 0, 5, 0,
-		       output_port_get, output_port_put),
+	HIBY_R1_CTL("Output Port Switch", HIBY_R1_PORT, 5),
+	HIBY_R1_CTL("Left Playback Volume", HIBY_R1_LEFT, 255),
+	HIBY_R1_CTL("Right Playback Volume", HIBY_R1_RIGHT, 255),
+	HIBY_R1_CTL("Digital Filter", HIBY_R1_FILTER, 4),
+	HIBY_R1_CTL("NOS_EN", HIBY_R1_NOS, 1),
+	HIBY_R1_CTL("DOP_EN", HIBY_R1_DOP, 1),
 };
+
+// After the codec's hw_params, which set the port up for PCM: for DoP the
+// DSD path takes the port's data instead, as upstream's DoP DAI sets it.
+static int hiby_r1_prepare(struct snd_pcm_substream *substream)
+{
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
+	struct hiby_r1 *r1 = snd_soc_card_get_drvdata(rtd->card);
+	struct snd_soc_component *codec = asoc_rtd_to_codec(rtd, 0)->component;
+	unsigned int rate = substream->runtime->rate;
+	unsigned int speed;
+	bool dop;
+
+	mutex_lock(&r1->lock);
+	dop = r1->dop;
+	mutex_unlock(&r1->lock);
+
+	if (!dop) {
+		snd_soc_component_update_bits(codec, CS43131_DSD_PATH_CTL_2,
+					      CS43131_DSD_SRC | CS43131_DSD_EN | CS43131_DSD_SPEED, 0);
+		return 0;
+	}
+
+	switch (rate) {
+	case 176400:
+		speed = 0;
+		break;
+	case 352800:
+		speed = CS43131_DSD_SPEED;
+		break;
+	default:
+		dev_err(rtd->dev, "DoP at %u Hz: only 176.4 and 352.8 kHz\n", rate);
+		return -EINVAL;
+	}
+	// 24 bits of each 32-bit slot: the marker byte and the DSD payload
+	snd_soc_component_update_bits(codec, CS43131_ASP_CH_1_SZ_EN, CS43131_CH_BITSIZE, 2);
+	snd_soc_component_update_bits(codec, CS43131_ASP_CH_2_SZ_EN, CS43131_CH_BITSIZE, 2);
+	snd_soc_component_update_bits(codec, CS43131_SP_BITSIZE, CS43131_ASP_BITSIZE, 1);
+	snd_soc_component_update_bits(codec, CS43131_DSD_PATH_CTL_1, CS43131_DSD_MUTE, 0);
+	snd_soc_component_update_bits(codec, CS43131_DSD_PATH_CTL_2,
+				      CS43131_DSD_SRC | CS43131_DSD_EN | CS43131_DSD_SPEED,
+				      CS43131_DSD_SRC_ASP | CS43131_DSD_EN | speed);
+	return 0;
+}
+
+// The codec is known once the card is up: what the player set before that
+// is written now.
+static int hiby_r1_late_probe(struct snd_soc_card *card)
+{
+	struct hiby_r1 *r1 = snd_soc_card_get_drvdata(card);
+	struct snd_soc_pcm_runtime *rtd = snd_soc_get_pcm_runtime(card, &card->dai_link[0]);
+
+	if (!rtd)
+		return -EINVAL;
+	mutex_lock(&r1->lock);
+	r1->codec = asoc_rtd_to_codec(rtd, 0)->component;
+	hiby_r1_write_volume(r1, HIBY_R1_LEFT);
+	hiby_r1_write_volume(r1, HIBY_R1_RIGHT);
+	hiby_r1_write_filter(r1);
+	mutex_unlock(&r1->lock);
+	return 0;
+}
 
 static int hiby_r1_hw_params(struct snd_pcm_substream *substream,
 			     struct snd_pcm_hw_params *params)
@@ -97,6 +316,7 @@ static int hiby_r1_hw_params(struct snd_pcm_substream *substream,
 
 static const struct snd_soc_ops hiby_r1_ops = {
 	.hw_params = hiby_r1_hw_params,
+	.prepare = hiby_r1_prepare,
 };
 
 static int hiby_r1_probe(struct platform_device *pdev)
@@ -106,13 +326,18 @@ static int hiby_r1_probe(struct platform_device *pdev)
 	struct snd_soc_dai_link_component *comps;
 	struct snd_soc_dai_link *link;
 	struct snd_soc_card *card;
+	struct hiby_r1 *r1;
 	int ret;
 
-	card = devm_kzalloc(dev, sizeof(*card), GFP_KERNEL);
+	r1 = devm_kzalloc(dev, sizeof(*r1), GFP_KERNEL);
 	link = devm_kzalloc(dev, sizeof(*link), GFP_KERNEL);
 	comps = devm_kcalloc(dev, 3, sizeof(*comps), GFP_KERNEL);
-	if (!card || !link || !comps)
+	if (!r1 || !link || !comps)
 		return -ENOMEM;
+	mutex_init(&r1->lock);
+	r1->volume[HIBY_R1_LEFT] = -1;
+	r1->volume[HIBY_R1_RIGHT] = -1;
+	card = &r1->card;
 
 	link->cpus = &comps[0];
 	link->num_cpus = 1;
@@ -141,6 +366,8 @@ static int hiby_r1_probe(struct platform_device *pdev)
 	card->num_links = 1;
 	card->controls = hiby_r1_controls;
 	card->num_controls = ARRAY_SIZE(hiby_r1_controls);
+	card->late_probe = hiby_r1_late_probe;
+	snd_soc_card_set_drvdata(card, r1);
 
 	ret = devm_snd_soc_register_card(dev, card);
 	if (ret)
