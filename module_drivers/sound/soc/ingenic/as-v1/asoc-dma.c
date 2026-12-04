@@ -21,6 +21,7 @@
 #include <linux/platform_device.h>
 #include <linux/interrupt.h>
 #include <linux/mm.h>
+#include <linux/io.h>
 #include <linux/dmaengine.h>
 #include <linux/dma-mapping.h>
 #include <sound/soc.h>
@@ -75,7 +76,13 @@ module_param(asoc_dma_debug, int, 0644);
 	} while(0)
 
 #define INGENIC_DMA_BUFFERSIZE_PREALLOC (32 * 1024)
-#define INGENIC_DMA_BUFFERSIZE_MAX (128 * 1024)
+/*
+ * Playback gets the 2 MiB of 4.4's soc_aic (AIC_PREALLOC_BYTES), allocated
+ * once at boot, so a large buffer never depends on finding 2 MiB of
+ * contiguous memory later. Capture keeps the small default.
+ */
+#define INGENIC_DMA_BUFFERSIZE_MAX (2 * 1024 * 1024)
+#define INGENIC_DMA_PLAYBACK_PREALLOC INGENIC_DMA_BUFFERSIZE_MAX
 struct ingenic_dma_pcm {
 	struct dma_chan *chan[SNDRV_PCM_STREAM_LAST + 1];
 	struct snd_soc_component_driver dai;
@@ -180,7 +187,11 @@ static void ingenic_pcm_adapt_sequence(struct snd_soc_component *component,
 	aic_clk_ctrl(aic, true);
 	dma_buf = pcm_alloc_coherent(aic, period_size);
 	memset(dma_buf, 0, period_size);
-	//  dma_cache_sync(NULL, dma_buf, period_size, DMA_MEM_TO_DEV);
+	/*
+	 * Written through the cached alias: out to memory before the DMA reads
+	 * it, and no dirty line left to land on the memory once it is freed.
+	 */
+	dma_cache_wback_inv((unsigned long)dma_buf, period_size);
 
 	pcm_start_playback(substream, aic);
 	ingenic_pcm_invalid_data_cyclic(prtd, dma_buf, period_size, params);
@@ -346,7 +357,6 @@ static int ingenic_pcm_prepare_and_submit(struct snd_pcm_substream *substream)
 
 static int ingenic_pcm_trigger(struct snd_soc_component *component, struct snd_pcm_substream *substream, int cmd)
 {
-	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct ingenic_pcm_runtime_data *prtd = substream_to_prtd(substream);
 	int ret;
 
@@ -363,19 +373,13 @@ static int ingenic_pcm_trigger(struct snd_soc_component *component, struct snd_p
 			}
 			dma_async_issue_pending(prtd->dma_chan);
 			break;
-		case SNDRV_PCM_TRIGGER_RESUME:
+		case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
 		case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
-			dmaengine_resume(prtd->dma_chan);
+			/* the AIC's DMA request, switched by the DAI, holds the channel */
 			break;
 		case SNDRV_PCM_TRIGGER_SUSPEND:
-			if (runtime->info & SNDRV_PCM_INFO_PAUSE) {
-				dmaengine_pause(prtd->dma_chan);
-			} else {
-				dmaengine_terminate_all(prtd->dma_chan);
-			}
-			break;
-		case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
-			dmaengine_pause(prtd->dma_chan);
+			/* no RESUME: the stream is prepared and started again */
+			dmaengine_terminate_all(prtd->dma_chan);
 			break;
 		case SNDRV_PCM_TRIGGER_STOP:
 			ret = dmaengine_terminate_all(prtd->dma_chan);
@@ -536,13 +540,18 @@ static int ingenic_pcm_open(struct snd_soc_component *component, struct snd_pcm_
 		dma_data = snd_soc_dai_get_dma_data(cpu_dai, substream);
 		memset(&hw, 0, sizeof(hw));
 		hw.buffer_bytes_max = INGENIC_DMA_BUFFERSIZE_MAX;
-		hw.period_bytes_max = (32 * 1024);
+		hw.period_bytes_max = INGENIC_DMA_BUFFERSIZE_MAX / 4;
 		hw.period_bytes_min = 1024;
 		hw.periods_max = 64;    /*INGENIC PDMA LIMITE*/
 		hw.periods_min = 4;
 		hw.fifo_size = dma_data->fifo_size;
+		/*
+		 * Pause without the DMA engine, which cannot: the AIC stops
+		 * asking for data (the I2S DAI's trigger), so the channel
+		 * waits where it is and goes on at the release.
+		 */
 		hw.info = SNDRV_PCM_INFO_MMAP | SNDRV_PCM_INFO_MMAP_VALID |
-		          SNDRV_PCM_INFO_INTERLEAVED;
+		          SNDRV_PCM_INFO_INTERLEAVED | SNDRV_PCM_INFO_PAUSE;
 		ret = dma_get_slave_caps(chan, &dma_caps);
 		if (ret == 0) {
 			if (dma_caps.residue_granularity <= DMA_RESIDUE_GRANULARITY_SEGMENT) {
@@ -550,9 +559,6 @@ static int ingenic_pcm_open(struct snd_soc_component *component, struct snd_pcm_
 			}
 			if (dma_caps.residue_granularity == DMA_RESIDUE_GRANULARITY_DESCRIPTOR) {
 				ingenic_pcm->no_residue = 1;
-			}
-			if (dma_caps.cmd_pause) {
-				hw.info |= SNDRV_PCM_INFO_PAUSE | SNDRV_PCM_INFO_RESUME;
 			}
 			if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
 				addr_widths = dma_caps.dst_addr_widths;
@@ -671,6 +677,9 @@ static int ingenic_pcm_new(struct snd_soc_component *component, struct snd_soc_p
 		snd_pcm_lib_preallocate_pages(substream,
 		                              SNDRV_DMA_TYPE_DEV_IRAM,
 		                              ingenic_pcm->chan[i]->device->dev,
+		                              i == SNDRV_PCM_STREAM_PLAYBACK &&
+		                              !ingenic_pcm->hardware ?
+		                              INGENIC_DMA_PLAYBACK_PREALLOC :
 		                              ingenic_pcm->prealloc_buffersize,
 		                              ingenic_pcm->hardware ?
 		                              ingenic_pcm->hardware->buffer_bytes_max :

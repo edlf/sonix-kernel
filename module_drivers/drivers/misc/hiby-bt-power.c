@@ -20,8 +20,9 @@
 //
 //   chipvendor: "0x81" for an AzureWave AW-NB372SM (a vendor tuple 0x81 =
 //   0x01 in the Wi-Fi card's common CIS), "0x00" for anything else (an
-//   AP6212A). The player picks the Bluetooth patch by it. Unreadable
-//   (-ENODEV) while the SDIO card is not enumerated.
+//   AP6212A). The player picks the Bluetooth patch by it. With Wi-Fi off,
+//   the first read powers the card up just long enough to read its CIS, as
+//   4.4 read it at load; the result is kept. -ENODEV only when that fails.
 //
 //   compatible = "hiby,bt-power";
 //   shutdown-gpios = <...>;         BT_REG_ON, active high
@@ -140,6 +141,31 @@ static int hiby_bt_read_vendor(struct hiby_bt_power *bt)
 	return vendor;
 }
 
+static int hiby_bt_wifi_set(struct hiby_bt_power *bt, bool on);
+
+// With Wi-Fi off there is no card to read: power it for the read. A pin
+// claimed only for this goes back, so that aic8800_bsp, on an R1 with the
+// AIC8800, can still have it.
+static int hiby_bt_probe_vendor(struct hiby_bt_power *bt)
+{
+	bool had_pin = bt->wl_reg_on;
+	int vendor;
+
+	if (bt->wifi_on || bt->sdio_index < 0 ||
+	    !of_property_present(bt->dev->of_node, "wifi-reg-on-gpios") ||
+	    hiby_bt_wifi_set(bt, true))
+		return -ENODEV;
+	vendor = hiby_bt_read_vendor(bt);
+	hiby_bt_wifi_set(bt, false);
+	if (!had_pin && bt->wl_reg_on) {
+		gpiod_put(bt->wl_reg_on);
+		bt->wl_reg_on = NULL;
+	}
+	dev_info(bt->dev, "module vendor 0x%02x, read with Wi-Fi powered for it\n",
+		 vendor < 0 ? 0 : vendor);
+	return vendor;
+}
+
 static ssize_t chipvendor_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
 	struct hiby_bt_power *bt = dev_get_drvdata(dev);
@@ -148,6 +174,8 @@ static ssize_t chipvendor_show(struct device *dev, struct device_attribute *attr
 	mutex_lock(&bt->lock);
 	if (bt->chipvendor < 0)
 		bt->chipvendor = hiby_bt_read_vendor(bt);
+	if (bt->chipvendor < 0)
+		bt->chipvendor = hiby_bt_probe_vendor(bt);
 	vendor = bt->chipvendor;
 	if (vendor < 0)
 		bt->chipvendor = -1;	// try again at the next read

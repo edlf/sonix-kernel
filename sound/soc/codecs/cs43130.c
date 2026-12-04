@@ -2580,6 +2580,13 @@ static int cs43130_i2c_probe(struct i2c_client *client)
 	regmap_update_bits(cs43130->regmap, CS43130_PAD_INT_CFG,
 			   CS43130_XSP_3ST_MASK, 0);
 
+	/*
+	 * Enabled active with no reference held: without a request the
+	 * device would stay powered until the first stream closes.
+	 */
+	pm_runtime_mark_last_busy(&client->dev);
+	pm_request_autosuspend(&client->dev);
+
 	return 0;
 
 err:

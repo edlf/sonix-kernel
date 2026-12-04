@@ -69,7 +69,7 @@
 #define MP2731_MANUFACTURER	"MonolithicPower"
 #define MP2731_ID		0
 
-#define LIMIT_BATTERY		"battery"	// the fuel gauge, cw2015
+#define LIMIT_BATTERY		"cw2015-battery"	// the fuel gauge (mainline cw2015 driver)
 #define LIMIT_HYSTERESIS	3		// percent below the settled level
 #define LIMIT_MIN		50		// percent; a lower limit is refused
 #define LIMIT_SETTLE		(300 * HZ)	// the level settling once charging stops

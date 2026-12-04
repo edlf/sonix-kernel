@@ -69,7 +69,7 @@
 		power {
 			label = "power";
 			linux,code = <KEY_POWER>;
-			gpios = <&gpc 31 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+			gpios = <&gpc 31 GPIO_ACTIVE_LOW INGENIC_GPIO_PULLEN>;	/* pull, as on 4.4 */
 			wakeup-source;
 		};
 
@@ -367,11 +367,50 @@
 		x-powers,charge-term-current-ma = <100>;
 
 		/*
-		 * Only the rails Linux switches. The others (dcdc1-4, aldo3,
-		 * and those of parts without a driver) have no node, so the
-		 * regulator core leaves them as the boot loader set them.
+		 * The main rails at the voltages axp2101.sh gave them, always on.
+		 * The remaining rails are those Linux switches.
 		 */
 		regulators {
+			dcdc1 {
+				regulator-name = "dcdc1";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			dcdc2 {
+				regulator-name = "dcdc2";
+				regulator-min-microvolt = <1100000>;
+				regulator-max-microvolt = <1100000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			dcdc3 {
+				regulator-name = "dcdc3";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			aldo3 {
+				regulator-name = "aldo3";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			dcdc4 {
+				regulator-name = "dcdc4";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <1200000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
 			reg_lcd_vcc: bldo1 {
 				regulator-name = "lcd-vcc";
 				regulator-min-microvolt = <2800000>;
@@ -459,8 +498,9 @@
 			data-role = "dual";
 			try-power-role = "sink";
 			source-pdos = <PDO_FIXED(5000, 1000, PDO_FIXED_USB_COMM)>;
+			/* 9 V at 1.67 A: at most 15 W, the cap of the 4.4 TCPM */
 			sink-pdos = <PDO_FIXED(5000, 3000, PDO_FIXED_USB_COMM)
-				     PDO_FIXED(9000, 3000, PDO_FIXED_USB_COMM)>;
+				     PDO_FIXED(9000, 1670, PDO_FIXED_USB_COMM)>;
 			op-sink-microwatt = <15000000>;
 		};
 	};

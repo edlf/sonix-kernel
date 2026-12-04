@@ -67,7 +67,7 @@
 		power {
 			label = "power";
 			linux,code = <KEY_POWER>;
-			gpios = <&gpc 31 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+			gpios = <&gpc 31 GPIO_ACTIVE_LOW INGENIC_GPIO_PULLEN>;	/* pull, as on 4.4 */
 			wakeup-source;
 		};
 
@@ -337,11 +337,43 @@
 		x-powers,dcdc4-by-soc-id;
 
 		/*
-		 * Only the rails Linux switches. The others (dcdc1-4, aldo3,
-		 * and those of parts without a driver) have no node, so the
-		 * regulator core leaves them as the boot loader set them.
+		 * The main rails at the voltages axp2101.sh gave them, always on.
+		 * DCDC4 on the R1 is set from the SoC ID (x-powers,dcdc4-by-soc-id),
+		 * so it has no node; the remaining rails are those Linux switches.
 		 */
 		regulators {
+			dcdc1 {
+				regulator-name = "dcdc1";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			dcdc2 {
+				regulator-name = "dcdc2";
+				regulator-min-microvolt = <1100000>;
+				regulator-max-microvolt = <1100000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			dcdc3 {
+				regulator-name = "dcdc3";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			aldo3 {
+				regulator-name = "aldo3";
+				regulator-min-microvolt = <1100000>;
+				regulator-max-microvolt = <1100000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
 			reg_lcd_vcc: bldo1 {
 				regulator-name = "lcd-vcc";
 				regulator-min-microvolt = <3000000>;

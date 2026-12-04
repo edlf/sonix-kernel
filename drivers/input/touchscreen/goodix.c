@@ -1295,6 +1295,14 @@ static void goodix_gesture_apply(struct goodix_ts_data *ts)
 		goodix_exit_doze(ts);
 }
 
+/* The gestures gt9xx_touch woke on: letters, '^', '>', slides, double tap. */
+static bool goodix_gesture_wakes(u8 g)
+{
+	return (g && strchr("abcdeghmoqsvwyz^>", g)) ||
+	       g == 0xaa || g == 0xab || g == 0xba || g == 0xbb ||
+	       g == GOODIX_GESTURE_DOUBLE_TAP;
+}
+
 /*
  * From the IRQ thread: true when the controller dozes and the interrupt was
  * its gesture. Takes no lock: goodix_exit_doze() frees the IRQ, which waits
@@ -1311,15 +1319,21 @@ static bool goodix_gesture_irq(struct goodix_ts_data *ts)
 		return true;
 	goodix_i2c_write_u8(ts->client, GOODIX_REG_DOZE_GESTURE, 0);
 
-	if (gesture == GOODIX_GESTURE_DOUBLE_TAP) {
-		dev_dbg(&ts->client->dev, "double tap: waking\n");
+	if (goodix_gesture_wakes(gesture)) {
+		dev_dbg(&ts->client->dev, "gesture 0x%02x: waking\n", gesture);
 		pm_wakeup_event(&ts->client->dev, 0);
 		input_report_key(ts->input_dev, KEY_POWER, 1);
 		input_sync(ts->input_dev);
 		input_report_key(ts->input_dev, KEY_POWER, 0);
 		input_sync(ts->input_dev);
 	} else {
-		/* not a wake: doze again */
+		/*
+		 * Not a gesture. Some controllers report plain taps in doze
+		 * (the player then judges a double tap itself, as on 4.4):
+		 * pass on what the coordinate buffer holds, then doze again.
+		 */
+		goodix_process_events(ts);
+		goodix_i2c_write_u8(ts->client, GOODIX_READ_COOR_ADDR, 0);
 		goodix_i2c_write_u8(ts->client, GOODIX_REG_DOZE_FLAG,
 				    GOODIX_CMD_DOZE);
 		goodix_i2c_write_u8(ts->client, GOODIX_REG_COMMAND,

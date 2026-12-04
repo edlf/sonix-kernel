@@ -335,9 +335,6 @@ static int hiby_r3_hw_params(struct snd_pcm_substream *substream,
 		goto out;
 	ret = snd_soc_dai_set_sysclk(cpu_dai, INGENIC_I2S_PLAYBACK,
 				     MCLK_44K1 % rate ? MCLK_48K : MCLK_44K1, SND_SOC_CLOCK_IN);
-	if (ret)
-		goto out;
-	hbc3000_run(r3->hbc, true);
 out:
 	mutex_unlock(&r3->lock);
 	return ret < 0 ? ret : 0;

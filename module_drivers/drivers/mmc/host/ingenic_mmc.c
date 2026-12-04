@@ -19,6 +19,7 @@
 #include <linux/mmc/sdio.h>
 #include <linux/scatterlist.h>
 #include <linux/dma-mapping.h>
+#include <linux/io.h>
 #include <linux/gpio.h>
 #include <linux/clk.h>
 #include <linux/regulator/consumer.h>
@@ -1436,10 +1437,16 @@ static int __init ingenic_mmc_dma_init(struct ingenic_mmc_host *host)
 		return -ENODEV;
 	}
 
+	/*
+	 * The descriptors are used through an uncached alias: no dirty line of
+	 * the zeroed page may be written back over them later (as soc_msc).
+	 */
+	dma_cache_wback_inv((unsigned long)desc_mem, PAGE_SIZE);
+
 	desc = devm_ioremap(host->dev, virt_to_phys(desc_mem), PAGE_SIZE);
 	if (desc == NULL) {
 		dev_err(host->dev, "remap descriptor memory error\n");
-		kfree(desc_mem);
+		free_page((unsigned long)desc_mem);
 		return -ENODEV;
 	}
 

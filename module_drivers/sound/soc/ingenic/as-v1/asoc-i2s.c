@@ -220,7 +220,8 @@ static int ingenic_i2s_startup(struct snd_pcm_substream *substream,
 
 	if (!ingenic_i2s->i2s_mode) {
 		__aic_select_i2s(aic);
-		__i2s_play_lastsample(aic);
+		/* an underrun sends zeros, not the last sample again (as 4.4) */
+		__i2s_play_zero(aic);
 
 		if (ingenic_i2s->priv->have_share_clk) {
 #ifdef CONFIG_SND_ASOC_INGENIC_SHARE_CLK

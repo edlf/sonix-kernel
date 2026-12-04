@@ -33,9 +33,22 @@
 //                           off again. The player sets it before opening
 //                           the stream.
 //
+//   Mute Output, Soft Mute  accepted and kept, no effect, as on 4.4
+//
 // The 4.4 R1 driver set DSD128 for a 176.4 kHz DoP stream; DSD64 is what the
-// upstream driver and HiBy's own R3 Pro II driver (the same codec family)
-// set for it.
+// DoP standard, the upstream driver and HiBy's own R3 Pro II driver (the same
+// codec family) set for it, and what is kept here.
+//
+// Each prepare also writes what the 4.4 driver's register table set and the
+// upstream driver leaves at reset: the PCM path's ramp (zero-cross, not soft
+// ramp), the class H mode, the headphone output bit 0 and two undocumented
+// PCM registers. The DSD path is muted whenever it does not play DoP.
+//
+// "Output Port Switch" only keeps its value: the codec powers itself down
+// 100 ms after the last stream closes (runtime PM), which covers what 4.4
+// did on ports other than 2 and 3. The DAPM power-down at close is not
+// delayed (ignore_pmdown_time), so the output is muted at once, against the
+// pops of a clock stopping under a running output.
 //
 // MCLK is 22.5792 MHz for the 44.1 kHz rates and 24.576 MHz for the others,
 // the two the CS43131 takes without its PLL (which needs its interrupt, not
@@ -76,6 +89,12 @@
 #define CS43131_PCM_VOL_A	0x090002
 #define CS43131_FILTER_HPF	0x02
 #define CS43131_FILTER_NOS	0x20
+#define CS43131_HP_OUT_CTL_1	0x080000
+#define CS43131_PCM_PATH_CTL_1	0x090003
+#define CS43131_PCM_RAMP	0xfc	// all but the two mute bits
+#define CS43131_PCM_UNDOC_A	0x09000a
+#define CS43131_PCM_UNDOC_B	0x09000b
+#define CS43131_CLASS_H_CTL	0x0b0000
 
 struct hiby_r1 {
 	struct snd_soc_card card;
@@ -86,9 +105,14 @@ struct hiby_r1 {
 	unsigned int filter;	// 0..3
 	bool nos;
 	bool dop;
+	bool dop_running;	// the current stream is DoP
+	bool mute, soft_mute;	// kept only
 };
 
-enum { HIBY_R1_LEFT, HIBY_R1_RIGHT, HIBY_R1_FILTER, HIBY_R1_NOS, HIBY_R1_DOP, HIBY_R1_PORT };
+enum {
+	HIBY_R1_LEFT, HIBY_R1_RIGHT, HIBY_R1_FILTER, HIBY_R1_NOS, HIBY_R1_DOP, HIBY_R1_PORT,
+	HIBY_R1_MUTE, HIBY_R1_SOFT_MUTE,
+};
 
 static struct hiby_r1 *hiby_r1_from_kcontrol(struct snd_kcontrol *kcontrol)
 {
@@ -146,6 +170,12 @@ static int hiby_r1_ctl_get(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_va
 	case HIBY_R1_PORT:
 		*v = r1->output_port;
 		break;
+	case HIBY_R1_MUTE:
+		*v = r1->mute;
+		break;
+	case HIBY_R1_SOFT_MUTE:
+		*v = r1->soft_mute;
+		break;
 	}
 	mutex_unlock(&r1->lock);
 	return 0;
@@ -198,6 +228,14 @@ static int hiby_r1_ctl_put(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_va
 		changed = v != r1->output_port;
 		r1->output_port = v;
 		break;
+	case HIBY_R1_MUTE:
+		changed = !!v != r1->mute;
+		r1->mute = !!v;
+		break;
+	case HIBY_R1_SOFT_MUTE:
+		changed = !!v != r1->soft_mute;
+		r1->soft_mute = !!v;
+		break;
 	}
 	mutex_unlock(&r1->lock);
 	return changed;
@@ -214,7 +252,20 @@ static const struct snd_kcontrol_new hiby_r1_controls[] = {
 	HIBY_R1_CTL("Digital Filter", HIBY_R1_FILTER, 4),
 	HIBY_R1_CTL("NOS_EN", HIBY_R1_NOS, 1),
 	HIBY_R1_CTL("DOP_EN", HIBY_R1_DOP, 1),
+	HIBY_R1_CTL("Mute Output", HIBY_R1_MUTE, 1),
+	HIBY_R1_CTL("Soft Mute", HIBY_R1_SOFT_MUTE, 1),
 };
+
+// What the 4.4 driver's table set where the upstream driver keeps the reset
+// value (the rest of that table is what upstream's hw_params and DAPM write).
+static void hiby_r1_write_init(struct snd_soc_component *codec)
+{
+	snd_soc_component_update_bits(codec, CS43131_PCM_PATH_CTL_1, CS43131_PCM_RAMP, 0x90);
+	snd_soc_component_write(codec, CS43131_CLASS_H_CTL, 0x06);
+	snd_soc_component_update_bits(codec, CS43131_HP_OUT_CTL_1, 0x01, 0x01);
+	snd_soc_component_write(codec, CS43131_PCM_UNDOC_A, 0xf0);
+	snd_soc_component_write(codec, CS43131_PCM_UNDOC_B, 0x0c);
+}
 
 // After the codec's hw_params, which set the port up for PCM: for DoP the
 // DSD path takes the port's data instead, as upstream's DoP DAI sets it.
@@ -229,9 +280,13 @@ static int hiby_r1_prepare(struct snd_pcm_substream *substream)
 
 	mutex_lock(&r1->lock);
 	dop = r1->dop;
+	r1->dop_running = false;
 	mutex_unlock(&r1->lock);
 
+	hiby_r1_write_init(codec);
 	if (!dop) {
+		snd_soc_component_update_bits(codec, CS43131_DSD_PATH_CTL_1, CS43131_DSD_MUTE,
+					      CS43131_DSD_MUTE);
 		snd_soc_component_update_bits(codec, CS43131_DSD_PATH_CTL_2,
 					      CS43131_DSD_SRC | CS43131_DSD_EN | CS43131_DSD_SPEED, 0);
 		return 0;
@@ -256,6 +311,41 @@ static int hiby_r1_prepare(struct snd_pcm_substream *substream)
 	snd_soc_component_update_bits(codec, CS43131_DSD_PATH_CTL_2,
 				      CS43131_DSD_SRC | CS43131_DSD_EN | CS43131_DSD_SPEED,
 				      CS43131_DSD_SRC_ASP | CS43131_DSD_EN | speed);
+	mutex_lock(&r1->lock);
+	r1->dop_running = true;
+	mutex_unlock(&r1->lock);
+	return 0;
+}
+
+// Before the codec's hw_free and the clocks stopping: the DSD path has no
+// DAPM mute of its own, so a DoP stream is muted here.
+static int hiby_r1_hw_free(struct snd_pcm_substream *substream)
+{
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
+	struct hiby_r1 *r1 = snd_soc_card_get_drvdata(rtd->card);
+	struct snd_soc_component *codec = asoc_rtd_to_codec(rtd, 0)->component;
+	bool dop;
+
+	mutex_lock(&r1->lock);
+	dop = r1->dop_running;
+	r1->dop_running = false;
+	mutex_unlock(&r1->lock);
+	if (dop)
+		snd_soc_component_update_bits(codec, CS43131_DSD_PATH_CTL_1, CS43131_DSD_MUTE,
+					      CS43131_DSD_MUTE);
+	return 0;
+}
+
+// The X1600 I2S lists rates up to 192 kHz; the CS43131 takes 352.8 and
+// 384 kHz too (64 fs from the two MCLKs, divider 1), as on 4.4. The codec's
+// own constraint keeps the list.
+static int hiby_r1_link_init(struct snd_soc_pcm_runtime *rtd)
+{
+	struct snd_soc_dai_driver *drv = asoc_rtd_to_cpu(rtd, 0)->driver;
+
+	drv->playback.rates = SNDRV_PCM_RATE_CONTINUOUS;
+	drv->playback.rate_min = 8000;
+	drv->playback.rate_max = 384000;
 	return 0;
 }
 
@@ -285,6 +375,7 @@ static int hiby_r1_hw_params(struct snd_pcm_substream *substream,
 	struct snd_soc_dai *codec_dai = asoc_rtd_to_codec(rtd, 0);
 	unsigned int rate = params_rate(params);
 	unsigned int mclk = MCLK_44K1 % rate ? MCLK_48K : MCLK_44K1;
+	unsigned int div;
 	int ret;
 
 	if (mclk % (rate * BCLK_FS))
@@ -298,7 +389,12 @@ static int hiby_r1_hw_params(struct snd_pcm_substream *substream,
 	ret = snd_soc_dai_set_sysclk(cpu_dai, INGENIC_I2S_PLAYBACK, mclk, SND_SOC_CLOCK_OUT);
 	if (ret)
 		return ret;
-	ret = snd_soc_dai_set_clkdiv(cpu_dai, INGENIC_I2S_PLAYBACK, mclk / rate / BCLK_FS);
+	// As the 4.4 AIC driver: MCLK / 64 fs, rounded down to even, so that
+	// 352.8 and 384 kHz (a ratio of 1) write 0.
+	div = mclk / rate / BCLK_FS;
+	if (div & 1)
+		div--;
+	ret = snd_soc_dai_set_clkdiv(cpu_dai, INGENIC_I2S_PLAYBACK, div);
 	if (ret)
 		return ret;
 
@@ -317,6 +413,7 @@ static int hiby_r1_hw_params(struct snd_pcm_substream *substream,
 static const struct snd_soc_ops hiby_r1_ops = {
 	.hw_params = hiby_r1_hw_params,
 	.prepare = hiby_r1_prepare,
+	.hw_free = hiby_r1_hw_free,
 };
 
 static int hiby_r1_probe(struct platform_device *pdev)
@@ -358,6 +455,8 @@ static int hiby_r1_probe(struct platform_device *pdev)
 	link->stream_name = "x1600-i2s-pcm";
 	link->playback_only = 1;
 	link->ops = &hiby_r1_ops;
+	link->init = hiby_r1_link_init;
+	link->ignore_pmdown_time = 1;
 
 	card->dev = dev;
 	card->owner = THIS_MODULE;

@@ -32,15 +32,63 @@
 #include <soc/efuse.h>
 #include <ingenic_proc.h>
 #include <linux/delay.h>
+#include <linux/uaccess.h>
 
 #define DRV_NAME    "ingenic-efuse"
 
-#define CMD_WRITE    _IOR('E', 100, unsigned int)
-#define CMD_READ     _IOR('E', 101, unsigned int)
+/*
+ * The misc device of HiBy's 4.4 soc_efuse, /dev/efuse-string-version, which
+ * the stock init scripts look for (Wi-Fi MAC, adb serial) and cmd_efuse
+ * uses, with its ioctls ('l', nr):
+ *
+ *   0xc8  read a segment     struct efuse_user_rw: name, bytes, offset, buf
+ *   0xc9  write a segment    refused: no VDDQ pin (gpio_efuse_vddq=-1 on 4.4)
+ *   0xca  segment size       arg: the name
+ *   0xcb  segment by number  struct efuse_user_seg: in id, len and a name
+ *                            buffer of len bytes; out the segment's start in
+ *                            id and its size in len
+ *   0xcc  number of segments
+ *
+ * Errors return -1, as on 4.4.
+ */
+#define EFUSE_MISC_NAME		"efuse-string-version"
+#define EFUSE_CMD_READ		_IOWR('l', 0xc8, int)
+#define EFUSE_CMD_WRITE		_IOWR('l', 0xc9, int)
+#define EFUSE_CMD_SIZE		_IOWR('l', 0xca, int)
+#define EFUSE_CMD_INFO		_IOWR('l', 0xcb, int)
+#define EFUSE_CMD_COUNT		_IO('l', 0xcc)
 
-struct efuse_wr_info {
-	uint32_t seg_id;
-	uint8_t *data;
+#define EFUSE_CHUNK		32	/* bytes per read */
+#define EFUSE_MAX_SEGMENT	128
+
+struct efuse_user_rw {
+	const char __user *seg_name;
+	int bytes;
+	int offset;
+	void __user *buf;
+};
+
+struct efuse_user_seg {
+	int id;
+	int len;
+	char __user *name;
+};
+
+/* The segments by the 4.4 names: byte address and size. */
+static const struct {
+	unsigned int start;
+	unsigned int size;
+	const char *name;
+} user_segments[] = {
+	{ 0x00, 16, "CHIP_ID" },
+	{ 0x10, 11, "CUSTOMER_ID" },
+	{ 0x1b, 16, "TRIM_DATA" },
+	{ 0x2b,  2, "SOC_INFO" },
+	{ 0x2d,  1, "HIDE_BLK" },
+	{ 0x2e,  2, "PROGRAM_PROTECT" },
+	{ 0x30, 32, "CHIP_KEY" },
+	{ 0x50, 32, "USER_KEY" },
+	{ 0x70, 16, "NKU" },
 };
 
 struct board_gpio {
@@ -51,7 +99,6 @@ struct board_gpio {
 struct jz_efuse {
 	struct device *dev;
 	struct miscdevice mdev;
-	struct efuse_wr_info *wr_info;
 	struct mutex lock;
 	void __iomem *iomem;
 #ifdef CONFIG_INGENIC_EFUSE_V2_WRITABLE
@@ -216,35 +263,91 @@ static int jz_efuse_write(struct seg_info *info, uint8_t *buf)
 	return 0;
 }
 
-static long efuse_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+/* Bytes of the efuse at addr into buf, EFUSE_CHUNK at a time. Lock held. */
+static void efuse_read_bytes(unsigned int addr, unsigned int len, uint8_t *buf)
 {
-	struct miscdevice *dev = filp->private_data;
-	struct jz_efuse *efuse = container_of(dev, struct jz_efuse, mdev);
-	int ret = 0;
+	while (len) {
+		unsigned int n = min_t(unsigned int, len, EFUSE_CHUNK);
+
+		otp_r(addr, n);
+		memcpy_fromio(buf, efuse->iomem + EFUSE_DATA(0), n);
+		efuse_writel(0, EFUSE_STATE);
+		addr += n;
+		buf += n;
+		len -= n;
+	}
+}
+
+/* The segment's number from a user-space name; -1 if there is none. */
+static int efuse_user_segment(const char __user *uname)
+{
+	char name[32];
+	long n;
+	int i;
+
+	n = strncpy_from_user(name, uname, sizeof(name));
+	if (n < 0 || n == sizeof(name))
+		return -1;
+	for (i = 0; i < ARRAY_SIZE(user_segments); i++)
+		if (!strcmp(user_segments[i].name, name))
+			return i;
+	dev_err(efuse->dev, "no segment %s\n", name);
+	return -1;
+}
+
+static long efuse_user_read(void __user *uarg)
+{
+	struct efuse_user_rw rw;
+	uint8_t buf[EFUSE_MAX_SEGMENT];
+	int id;
+
+	if (copy_from_user(&rw, uarg, sizeof(rw)))
+		return -1;
+	id = efuse_user_segment(rw.seg_name);
+	if (id < 0 || rw.offset < 0 || rw.bytes < 0 ||
+	    rw.offset + rw.bytes > user_segments[id].size)
+		return -1;
 
 	mutex_lock(&efuse->lock);
-	efuse->wr_info = (struct efuse_wr_info *)arg;
-
-	if (efuse->wr_info->seg_id > ARRAY_SIZE(seg_info_array)) {
-		dev_err(efuse->dev, "unknow segment id!\n");
-		goto exit;
-	}
-
-	info = seg_info_array[efuse->wr_info->seg_id];
-	switch (cmd) {
-		case CMD_READ:
-			ret = jz_efuse_read(&info, efuse->wr_info->data);
-			break;
-		case CMD_WRITE:
-			ret = jz_efuse_write(&info, efuse->wr_info->data);
-			break;
-		default:
-			dev_err(efuse->dev, "unknow cmd!\n");
-			break;
-	}
-exit:
+	efuse_read_bytes(user_segments[id].start, user_segments[id].size, buf);
 	mutex_unlock(&efuse->lock);
-	return ret;
+
+	return copy_to_user(rw.buf, buf + rw.offset, rw.bytes) ? -1 : 0;
+}
+
+static long efuse_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+{
+	void __user *uarg = (void __user *)arg;
+	struct efuse_user_seg si;
+	int id, n;
+
+	switch (cmd) {
+	case EFUSE_CMD_READ:
+		return efuse_user_read(uarg);
+	case EFUSE_CMD_WRITE:
+		dev_err(efuse->dev, "writing needs the VDDQ pin, which is not set\n");
+		return -1;
+	case EFUSE_CMD_SIZE:
+		id = efuse_user_segment(uarg);
+		return id < 0 ? -1 : user_segments[id].size;
+	case EFUSE_CMD_INFO:
+		if (copy_from_user(&si, uarg, sizeof(si)))
+			return -1;
+		if (si.id < 0 || si.id >= ARRAY_SIZE(user_segments))
+			return -1;
+		id = si.id;
+		n = min_t(int, si.len, strlen(user_segments[id].name) + 1);
+		if (n > 0 && copy_to_user(si.name, user_segments[id].name, n))
+			return -1;
+		si.len = user_segments[id].size;
+		si.id = user_segments[id].start;
+		return copy_to_user(uarg, &si, sizeof(si)) ? -1 : 0;
+	case EFUSE_CMD_COUNT:
+		return ARRAY_SIZE(user_segments);
+	default:
+		dev_err(efuse->dev, "unknown cmd 0x%x\n", cmd);
+		return -1;
+	}
 }
 
 static struct file_operations efuse_misc_fops = {
@@ -691,9 +794,8 @@ static int jz_efuse_probe(struct platform_device *pdev)
 	}
 
 	efuse->dev = &pdev->dev;
-	efuse->wr_info = NULL;
 	efuse->mdev.minor = MISC_DYNAMIC_MINOR;
-	efuse->mdev.name =  DRV_NAME;
+	efuse->mdev.name = EFUSE_MISC_NAME;
 	efuse->mdev.fops = &efuse_misc_fops;
 
 	ret = misc_register(&efuse->mdev);

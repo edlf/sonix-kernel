@@ -104,14 +104,19 @@ static ssize_t led_pattern_store(struct device *dev, struct device_attribute *at
 	if (id > led->count)
 		return -EINVAL;
 
+	/*
+	 * As on 4.4, a failed write still takes the pattern and the write
+	 * succeeds: the player does not retry, and an error helps nobody.
+	 */
 	mutex_lock(&led->lock);
 	if (id != led->pattern) {
 		ret = sgm31324_run(led, id);
-		if (!ret)
-			WRITE_ONCE(led->pattern, id);
+		if (ret)
+			dev_warn_ratelimited(dev, "pattern %lu: %d\n", id, ret);
+		WRITE_ONCE(led->pattern, id);
 	}
 	mutex_unlock(&led->lock);
-	return ret ? ret : count;
+	return count;
 }
 static DEVICE_ATTR_RW(led_pattern);
 
