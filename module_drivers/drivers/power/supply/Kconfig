@@ -7,3 +7,13 @@ config HIBY_AXP2101
 	  The AXP2101 of the HiBy R1 and R3 Pro II: its regulators, the
 	  battery charger and fuel gauge ("axp_battery", "usb", "ac"),
 	  and power off.
+
+config HIBY_MP2731
+	tristate "MPS MP2731 battery charger (HiBy R3 Pro II)"
+	depends on I2C && OF
+	depends on POWER_SUPPLY && REGULATOR
+	select REGMAP_I2C
+	help
+	  The MP2731 charger of the HiBy R3 Pro II, as the power supply
+	  "mp2731-charger", with its OTG boost as a regulator for the
+	  Type-C port controller.

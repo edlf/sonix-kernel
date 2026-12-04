@@ -9,8 +9,6 @@
  *
  * Nodes are only given to parts that have a driver in this tree. What has
  * none yet is described in comments, so the pins are not lost:
- *   - MP2731 charger on i2c0 at 0x4b, IRQ PC01: no driver. Its OTG boost is
- *     switched by PF10 (reg_otg_vbus below).
  *   - SGM31324 LED driver on i2c0 at 0x30, white LED on PF11: no driver.
  *   - "Port F" (PF00-PF15) is the AW95016 GPIO expander on i2c0, not a
  *     port of the SoC: GPIOs 160-175 of the stock kernel.
@@ -80,16 +78,6 @@
 		enable-active-high;
 		startup-delay-us = <10000>;
 		regulator-always-on;
-	};
-
-	/* the MP2731's OTG boost, PF10 high = on (mp2731.sh) */
-	reg_otg_vbus: regulator-otg-vbus {
-		compatible = "regulator-fixed";
-		regulator-name = "otg-vbus";
-		regulator-min-microvolt = <5000000>;
-		regulator-max-microvolt = <5000000>;
-		gpio = <&gpf 10 GPIO_ACTIVE_HIGH>;
-		enable-active-high;
 	};
 
 	/* the CS43198s' bus: SCL PB02, SDA PB03, 200 kHz (i2c_gpio_add.sh) */
@@ -386,12 +374,12 @@
 		reset-gpios = <&gpa 9 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
 	};
 
-	typec@22 {
+	typec: typec@22 {
 		compatible = "fcs,fusb302";
 		reg = <0x22>;
 		interrupt-parent = <&gpb>;
 		interrupts = <21 IRQ_TYPE_LEVEL_LOW INGENIC_GPIO_NOBIAS>;
-		vbus-supply = <&reg_otg_vbus>;
+		vbus-supply = <&otg_vbus>;
 
 		/* 9 V / 3 A, 15 W at most (fusb302b.sh) */
 		connector {
@@ -404,6 +392,34 @@
 			sink-pdos = <PDO_FIXED(5000, 3000, PDO_FIXED_USB_COMM)
 				     PDO_FIXED(9000, 3000, PDO_FIXED_USB_COMM)>;
 			op-sink-microwatt = <15000000>;
+		};
+	};
+
+	/*
+	 * MP2731 charger, the settings of mp2731.sh. Its OTG pin, PF10, is
+	 * held high as on the stock system; the boost itself is switched by
+	 * the driver (CHG_CONFIG), as the fusb302's VBUS.
+	 */
+	charger@4b {
+		compatible = "mps,mp2731";
+		reg = <0x4b>;
+		interrupt-parent = <&gpc>;
+		interrupts = <1 IRQ_TYPE_EDGE_FALLING INGENIC_GPIO_NOBIAS>;
+		otg-gpios = <&gpf 10 GPIO_ACTIVE_HIGH>;
+		hiby,source-supply = <&typec>;
+		mps,input-current-limit-microamp = <2000000>;
+		mps,charge-current-microamp = <3000000>;
+		mps,minimum-sys-microvolt = <3500000>;
+		mps,input-regulation-microvolt = <4500000>;
+		mps,battery-regulation-microvolt = <4400000>;
+		mps,termination-current-microamp = <120000>;
+		mps,precharge-current-microamp = <120000>;
+		mps,otg-current-limit-microamp = <1000000>;
+
+		otg_vbus: usb-otg-vbus {
+			regulator-name = "otg-vbus";
+			regulator-min-microvolt = <5000000>;
+			regulator-max-microvolt = <5000000>;
 		};
 	};
 
