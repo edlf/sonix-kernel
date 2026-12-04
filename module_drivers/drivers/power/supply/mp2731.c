@@ -777,7 +777,7 @@ static int mp2731_psy_notifier(struct notifier_block *nb, unsigned long event, v
 	struct mp2731_device *mp = container_of(nb, struct mp2731_device, psy_nb);
 	struct power_supply *psy = data;
 
-	if (event == PSY_EVENT_PROP_CHANGED && mp->source_np && psy->of_node == mp->source_np)
+	if (event == PSY_EVENT_PROP_CHANGED && mp->source_np && psy->dev.of_node == mp->source_np)
 		mp2731_mark_changed(mp);
 
 	return NOTIFY_OK;
