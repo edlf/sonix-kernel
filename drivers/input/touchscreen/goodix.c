@@ -22,6 +22,8 @@
 #include <linux/slab.h>
 #include <linux/acpi.h>
 #include <linux/of.h>
+#include <linux/fb.h>
+#include <linux/notifier.h>
 #include <asm/unaligned.h>
 #include "goodix.h"
 
@@ -503,9 +505,14 @@ sync:
  * @irq: interrupt number.
  * @dev_id: private data pointer.
  */
+static bool goodix_gesture_irq(struct goodix_ts_data *ts);
+
 static irqreturn_t goodix_ts_irq_handler(int irq, void *dev_id)
 {
 	struct goodix_ts_data *ts = dev_id;
+
+	if (goodix_gesture_irq(ts))
+		return IRQ_HANDLED;
 
 	goodix_process_events(ts);
 	goodix_i2c_write_u8(ts->client, GOODIX_READ_COOR_ADDR, 0);
@@ -1128,6 +1135,208 @@ static int goodix_i2c_test(struct i2c_client *client)
  * declare gpio pins and devices that do not. It is either called
  * directly from probe or from request_firmware_wait callback.
  */
+/*
+ * HiBy gesture wake, as the 4.4 gt9xx_touch of the R3 Pro II did it, for a
+ * node with "hiby,gesture-wake":
+ *
+ *   gesture_sw on the I2C device ("on" or "off", reads 1 or 0) switches it.
+ *   With it on, powering the framebuffer down (FB_BLANK_POWERDOWN) puts the
+ *   controller in doze mode instead of leaving it scanning, and a double tap
+ *   is reported as KEY_POWER on the touch input device; any other gesture
+ *   puts it back to doze. Unblanking resets the controller out of doze.
+ *   Suspended while dozing, the controller's interrupt stays a wake source.
+ *
+ * Without it, or with gesture_sw off, the driver behaves as upstream.
+ */
+#define GOODIX_REG_DOZE_FLAG		0x8046
+#define GOODIX_REG_DOZE_GESTURE		0x814B
+#define GOODIX_CMD_DOZE			0x08
+#define GOODIX_GESTURE_DOUBLE_TAP	0xcc
+
+/* Called with gesture_lock held. */
+static int goodix_enter_doze(struct goodix_ts_data *ts)
+{
+	int retry, error = 0;
+
+	if (ts->dozing)
+		return 0;
+
+	for (retry = 0; retry < 5; retry++) {
+		error = goodix_i2c_write_u8(ts->client, GOODIX_REG_DOZE_FLAG,
+					    GOODIX_CMD_DOZE);
+		if (!error)
+			error = goodix_i2c_write_u8(ts->client,
+						    GOODIX_REG_COMMAND,
+						    GOODIX_CMD_DOZE);
+		if (!error) {
+			WRITE_ONCE(ts->dozing, true);
+			dev_dbg(&ts->client->dev, "doze mode on\n");
+			return 0;
+		}
+		msleep(10);
+	}
+	dev_err(&ts->client->dev, "cannot enter doze mode: %d\n", error);
+	return error;
+}
+
+/*
+ * Called with gesture_lock held. The reset drives the interrupt pin, so the
+ * IRQ is freed meanwhile, as goodix_suspend() does.
+ */
+static int goodix_exit_doze(struct goodix_ts_data *ts)
+{
+	u8 config_ver;
+	int retry, error = 0;
+
+	if (!ts->dozing)
+		return 0;
+
+	goodix_free_irq(ts);
+	WRITE_ONCE(ts->dozing, false);
+
+	for (retry = 0; retry < 10; retry++) {
+		error = goodix_reset(ts);
+		if (!error)
+			error = goodix_i2c_read(ts->client, ts->chip->config_addr,
+						&config_ver, 1);
+		if (!error)
+			break;
+		msleep(20);
+	}
+	if (error)
+		dev_err(&ts->client->dev, "cannot wake from doze mode: %d\n",
+			error);
+	else if (config_ver != ts->config[0])
+		goodix_send_cfg(ts, ts->config, ts->chip->config_len);
+
+	error = goodix_request_irq(ts);
+	if (error)
+		dev_err(&ts->client->dev, "request IRQ failed: %d\n", error);
+	return error;
+}
+
+/* Called with gesture_lock held: dozes exactly when switched on and blank. */
+static void goodix_gesture_apply(struct goodix_ts_data *ts)
+{
+	if (ts->gesture_sw && ts->blanked)
+		goodix_enter_doze(ts);
+	else
+		goodix_exit_doze(ts);
+}
+
+/*
+ * From the IRQ thread: true when the controller dozes and the interrupt was
+ * its gesture. Takes no lock: goodix_exit_doze() frees the IRQ, which waits
+ * for this thread, before it touches the controller.
+ */
+static bool goodix_gesture_irq(struct goodix_ts_data *ts)
+{
+	u8 gesture;
+
+	if (!READ_ONCE(ts->dozing))
+		return false;
+
+	if (goodix_i2c_read(ts->client, GOODIX_REG_DOZE_GESTURE, &gesture, 1))
+		return true;
+	goodix_i2c_write_u8(ts->client, GOODIX_REG_DOZE_GESTURE, 0);
+
+	if (gesture == GOODIX_GESTURE_DOUBLE_TAP) {
+		dev_dbg(&ts->client->dev, "double tap: waking\n");
+		pm_wakeup_event(&ts->client->dev, 0);
+		input_report_key(ts->input_dev, KEY_POWER, 1);
+		input_sync(ts->input_dev);
+		input_report_key(ts->input_dev, KEY_POWER, 0);
+		input_sync(ts->input_dev);
+	} else {
+		/* not a wake: doze again */
+		goodix_i2c_write_u8(ts->client, GOODIX_REG_DOZE_FLAG,
+				    GOODIX_CMD_DOZE);
+		goodix_i2c_write_u8(ts->client, GOODIX_REG_COMMAND,
+				    GOODIX_CMD_DOZE);
+	}
+	return true;
+}
+
+static int goodix_fb_notifier(struct notifier_block *nb, unsigned long event,
+			      void *data)
+{
+	struct goodix_ts_data *ts = container_of(nb, struct goodix_ts_data, fb_nb);
+	struct fb_event *evdata = data;
+	int blank;
+
+	if (event != FB_EVENT_BLANK || !evdata || !evdata->data)
+		return NOTIFY_DONE;
+	blank = *(int *)evdata->data;
+	if (blank != FB_BLANK_UNBLANK && blank != FB_BLANK_POWERDOWN)
+		return NOTIFY_DONE;
+
+	mutex_lock(&ts->gesture_lock);
+	ts->blanked = blank == FB_BLANK_POWERDOWN;
+	goodix_gesture_apply(ts);
+	mutex_unlock(&ts->gesture_lock);
+	return NOTIFY_OK;
+}
+
+static ssize_t gesture_sw_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	struct goodix_ts_data *ts = i2c_get_clientdata(to_i2c_client(dev));
+
+	return sysfs_emit(buf, "%d\n", ts->gesture_sw);
+}
+
+static ssize_t gesture_sw_store(struct device *dev,
+				struct device_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct goodix_ts_data *ts = i2c_get_clientdata(to_i2c_client(dev));
+
+	mutex_lock(&ts->gesture_lock);
+	ts->gesture_sw = !strncmp(buf, "on", 2);
+	goodix_gesture_apply(ts);
+	mutex_unlock(&ts->gesture_lock);
+	return count;
+}
+static DEVICE_ATTR_RW(gesture_sw);
+
+static struct attribute *goodix_gesture_attrs[] = {
+	&dev_attr_gesture_sw.attr,
+	NULL
+};
+
+static const struct attribute_group goodix_gesture_group = {
+	.attrs = goodix_gesture_attrs,
+};
+
+static void goodix_gesture_remove(void *data)
+{
+	struct goodix_ts_data *ts = data;
+
+	fb_unregister_client(&ts->fb_nb);
+}
+
+static int goodix_gesture_init(struct goodix_ts_data *ts)
+{
+	struct device *dev = &ts->client->dev;
+	int error;
+
+	if (!ts->gesture_wake)
+		return 0;
+
+	mutex_init(&ts->gesture_lock);
+	device_init_wakeup(dev, true);
+
+	ts->fb_nb.notifier_call = goodix_fb_notifier;
+	error = fb_register_client(&ts->fb_nb);
+	if (error)
+		return error;
+	error = devm_add_action_or_reset(dev, goodix_gesture_remove, ts);
+	if (error)
+		return error;
+
+	return devm_device_add_group(dev, &goodix_gesture_group);
+}
+
 static int goodix_configure_dev(struct goodix_ts_data *ts)
 {
 	int error;
@@ -1163,6 +1372,11 @@ static int goodix_configure_dev(struct goodix_ts_data *ts)
 
 		input_set_capability(ts->input_dev, EV_KEY, ts->keymap[i]);
 	}
+
+	ts->gesture_wake = device_property_read_bool(&ts->client->dev,
+						     "hiby,gesture-wake");
+	if (ts->gesture_wake)
+		input_set_capability(ts->input_dev, EV_KEY, KEY_POWER);
 
 	input_set_capability(ts->input_dev, EV_ABS, ABS_MT_POSITION_X);
 	input_set_capability(ts->input_dev, EV_ABS, ABS_MT_POSITION_Y);
@@ -1245,7 +1459,7 @@ retry_read_config:
 		return error;
 	}
 
-	return 0;
+	return goodix_gesture_init(ts);
 }
 
 /**
@@ -1421,6 +1635,16 @@ static int goodix_suspend(struct device *dev)
 	if (ts->load_cfg_from_disk)
 		wait_for_completion(&ts->firmware_loading_complete);
 
+	/* Dozing for gesture wake: stay so, the interrupt a wake source */
+	if (ts->gesture_wake) {
+		mutex_lock(&ts->gesture_lock);
+		ts->doze_irq_wake = ts->dozing && !enable_irq_wake(client->irq);
+		error = ts->dozing;
+		mutex_unlock(&ts->gesture_lock);
+		if (error)
+			return 0;
+	}
+
 	/* We need gpio pins to suspend/resume */
 	if (ts->irq_pin_access_method == IRQ_PIN_ACCESS_NONE) {
 		disable_irq(client->irq);
@@ -1465,6 +1689,19 @@ static int goodix_resume(struct device *dev)
 	struct goodix_ts_data *ts = i2c_get_clientdata(client);
 	u8 config_ver;
 	int error;
+
+	if (ts->gesture_wake) {
+		bool dozing;
+
+		mutex_lock(&ts->gesture_lock);
+		if (ts->doze_irq_wake)
+			disable_irq_wake(client->irq);
+		ts->doze_irq_wake = false;
+		dozing = ts->dozing;
+		mutex_unlock(&ts->gesture_lock);
+		if (dozing)
+			return 0;
+	}
 
 	if (ts->irq_pin_access_method == IRQ_PIN_ACCESS_NONE) {
 		enable_irq(client->irq);

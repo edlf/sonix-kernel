@@ -38,6 +38,28 @@
 		stdout-path = "serial2:3000000n8";
 	};
 
+	/*
+	 * pstore: the kernel's console and its last log before a panic or oops
+	 * in 256 KiB at 63 MiB, kept across a warm reset and read back from
+	 * /sys/fs/pstore. The SPL gives the kernel mem=64M@0x0, loads the
+	 * uImage at 15 MiB and starts it, so nothing on the way from a reset
+	 * to the kernel writes here; U-Boot proper (fastboot) does, as it
+	 * relocates to the top of RAM. A cold start loses it with the RAM.
+	 */
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		ramoops@3f00000 {
+			compatible = "ramoops";
+			reg = <0x03f00000 0x40000>;
+			record-size = <0x10000>;	/* two oops/panic logs */
+			console-size = <0x20000>;
+			ecc-size = <16>;
+		};
+	};
+
 	/* PC31: power, low while pressed; PC28: previous track, high while pressed */
 	gpio_keys: gpio-keys {
 		compatible = "gpio-keys";
@@ -215,21 +237,18 @@
 	};
 
 	/*
-	 * BCM43430 Bluetooth power (BT_REG_ON PF03, BT_WAKE PF05, cywdhd.sh); the
-	 * controller is on uart0, ttyS0, loaded by brcm_patchram_plus.
+	 * BCM43430 power (cywdhd.sh): WL_REG_ON PF02, BT_REG_ON PF03, BT_WAKE
+	 * PF05. The Bluetooth controller is on uart0, ttyS0, loaded by
+	 * brcm_patchram_plus; Wi-Fi is powered and its SDIO card scanned by
+	 * writing wifi_power, before brcmfmac is loaded. Named for the 4.4
+	 * bcm_wlbt_power path the player reads.
 	 */
-	bt-power {
+	bcm_wlbt_power {
 		compatible = "hiby,bt-power";
 		shutdown-gpios = <&gpf 3 GPIO_ACTIVE_HIGH>;
 		device-wakeup-gpios = <&gpf 5 GPIO_ACTIVE_HIGH>;
+		wifi-reg-on-gpios = <&gpf 2 GPIO_ACTIVE_HIGH>;
 		hiby,sdio-host = <&msc0>;
-	};
-
-	/* Wi-Fi reset line (BCM WL_REG_ON on PF02, cywdhd.sh) */
-	wifi_pwrseq: wifi-pwrseq {
-		compatible = "mmc-pwrseq-simple";
-		reset-gpios = <&gpf 2 GPIO_ACTIVE_LOW>;
-		post-power-on-delay-ms = <50>;
 	};
 };
 
@@ -505,6 +524,8 @@
 		touchscreen-size-x = <480>;
 		touchscreen-size-y = <720>;
 		AVDD28-supply = <&reg_touch>;
+		/* double tap to wake: gesture_sw, the doze mode of gt9xx_touch */
+		hiby,gesture-wake;
 	};
 };
 
@@ -551,7 +572,6 @@
 	non-removable;
 	keep-power-in-suspend;
 	ingenic,removal-manual;
-	mmc-pwrseq = <&wifi_pwrseq>;
 	#address-cells = <1>;
 	#size-cells = <0>;
 

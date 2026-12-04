@@ -7,10 +7,13 @@
  * tree of the mainline U-Boot port (uboot/arch/mips/dts/hiby-r1.dts), whose
  * keys, LEDs, LCD supplies, microSD and NAND are checked on hardware.
  *
- * Nodes are only given to parts that have a driver in this tree. What has
- * none yet is described in comments, so the pins are not lost:
- *   - SADC channel 3 is the panel ID: not read.
- *   - AIC8800D40 Wi-Fi/Bluetooth (X1600EN/HN units): no driver.
+ * Nodes are only given to parts that have a driver in this tree.
+ *
+ * The radio is a BCM43430 on X1600E units and an AIC8800D40 on X1600EN/HN
+ * units (the SoC ID, /sys/module/axp2101/parameters/detected_soc_id). Both
+ * share msc0 and WL_REG_ON (PB03): userspace loads either the BCM side
+ * (hiby-bt-power, brcmfmac) or the AIC one (aic8800_bsp, _fdrv, _btlpm),
+ * as the stock r1_wireless_select.sh does, and nothing claims PB03 before.
  */
 
 /dts-v1/;
@@ -31,6 +34,28 @@
 
 	chosen {
 		stdout-path = "serial2:3000000n8";
+	};
+
+	/*
+	 * pstore: the kernel's console and its last log before a panic or oops
+	 * in 256 KiB at 63 MiB, kept across a warm reset and read back from
+	 * /sys/fs/pstore. The SPL gives the kernel mem=64M@0x0, loads the
+	 * uImage at 15 MiB and starts it, so nothing on the way from a reset
+	 * to the kernel writes here; U-Boot proper (fastboot) does, as it
+	 * relocates to the top of RAM. A cold start loses it with the RAM.
+	 */
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		ramoops@3f00000 {
+			compatible = "ramoops";
+			reg = <0x03f00000 0x40000>;
+			record-size = <0x10000>;	/* two oops/panic logs */
+			console-size = <0x20000>;
+			ecc-size = <16>;
+		};
 	};
 
 	/* PC31: power, low while pressed; PC28: next track, high while pressed */
@@ -68,6 +93,8 @@
 		led-red {
 			label = "red";
 			pwms = <&pwm 1 100000>;
+			/* as leds_pwm_add.sh; the player sets it from then on */
+			linux,default-trigger = "breathing";
 			max-brightness = <100>;
 		};
 
@@ -210,22 +237,19 @@
 		vccio-supply = <&reg_lcd_vccio>;
 	};
 
-	/* Wi-Fi reset line (BCM WL_REG_ON on PB03, cywdhd.r1) */
 	/*
-	 * BCM43430 Bluetooth power (BT_REG_ON PB04, BT_WAKE PB05, cywdhd.sh); the
-	 * controller is on uart0, ttyS0, loaded by brcm_patchram_plus.
+	 * BCM43430 power (cywdhd.r1): WL_REG_ON PB03, BT_REG_ON PB04,
+	 * BT_WAKE PB05. The Bluetooth controller is on uart0, ttyS0, loaded
+	 * by brcm_patchram_plus. Named for the 4.4 bcm_wlbt_power path the
+	 * player reads; its driver, a module here, is loaded on BCM units
+	 * only, and claims PB03 at the first wifi_power write.
 	 */
-	bt-power {
+	bcm_wlbt_power {
 		compatible = "hiby,bt-power";
 		shutdown-gpios = <&gpb 4 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
 		device-wakeup-gpios = <&gpb 5 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		wifi-reg-on-gpios = <&gpb 3 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
 		hiby,sdio-host = <&msc0>;
-	};
-
-	wifi_pwrseq: wifi-pwrseq {
-		compatible = "mmc-pwrseq-simple";
-		reset-gpios = <&gpb 3 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
-		post-power-on-delay-ms = <50>;
 	};
 };
 
@@ -420,7 +444,6 @@
 	non-removable;
 	keep-power-in-suspend;
 	ingenic,removal-manual;
-	mmc-pwrseq = <&wifi_pwrseq>;
 	#address-cells = <1>;
 	#size-cells = <0>;
 
@@ -488,23 +511,15 @@
 };
 
 /*
- * USB-C controller TCS1421 mode pins, CFG0 PA09 and CFG1 PB24, both low =
- * sink, as tcs1421_add leaves them at start.
+ * USB-C controller TCS1421, set by its mode pins CFG0 PA09 and CFG1 PB24
+ * (tcs1421.sh). hiby-tcs1421 starts it in NormalDRP, as tcs1421_add did, and
+ * the player sets the role on /sys/devices/platform/tcs1421/tcs1421_cfg: the
+ * node keeps that name, at the root.
  */
-&gpa {
-	tcs1421-cfg0-hog {
-		gpio-hog;
-		gpios = <9 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
-		output-low;
-		line-name = "tcs1421-cfg0";
-	};
-};
-
-&gpb {
-	tcs1421-cfg1-hog {
-		gpio-hog;
-		gpios = <24 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
-		output-low;
-		line-name = "tcs1421-cfg1";
+/ {
+	tcs1421 {
+		compatible = "hiby,tcs1421";
+		cfg0-gpios = <&gpa 9 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		cfg1-gpios = <&gpb 24 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
 	};
 };

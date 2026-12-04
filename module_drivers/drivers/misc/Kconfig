@@ -50,10 +50,21 @@ config BCM_4345C5_RFKILL
 	Creates an rfkill entry in sysfs for power control of Bluetooth
 	bcm-xxxx chips.
 
+config HIBY_TCS1421
+	tristate "TCS1421 USB Type-C port controller of the HiBy R1"
+	depends on GPIOLIB && OF
+	help
+	  The R1's TCS1421, set through its two configuration pins: the
+	  port role (Sink, Source, StrongDRP, NormalDRP) is read and
+	  written on /sys/devices/platform/tcs1421/tcs1421_cfg.
+
 config HIBY_BT_POWER
-	tristate "Bluetooth power of the HiBy R1 and R3 Pro II"
-	depends on RFKILL && OF && MMC
+	tristate "BCM43430 Wi-Fi/Bluetooth power of the HiBy R1 and R3 Pro II"
+	depends on RFKILL && OF && MMC && (INGENIC_MMC_MMC0 || INGENIC_MMC_MMC1)
 	help
 	  The BCM43430's Bluetooth power enable as an rfkill named
-	  "bluetooth", for brcm_patchram_plus on the UART, and the
-	  module vendor ("chipvendor") the player picks the patch by.
+	  "bluetooth", for brcm_patchram_plus on the UART; its Wi-Fi
+	  power and SDIO card detect as "wifi_power", for brcmfmac; and
+	  the module vendor ("chipvendor") the player picks the patch by.
+	  The 4.4 bcm_wlbt_power. A module on the R1, loaded on the
+	  units with the BCM chip only.

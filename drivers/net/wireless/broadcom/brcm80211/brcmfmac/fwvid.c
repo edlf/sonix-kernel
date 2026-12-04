@@ -22,11 +22,18 @@
 #include "cyw/vops.h"
 #include "bca/vops.h"
 
+/*
+ * HiBy: 0, the vendor parts are always linked into brcmfmac (see the
+ * Makefile), as upstream does for a built-in brcmfmac; upstream, a modular
+ * brcmfmac has them as modules loaded through request_module().
+ */
+#define BRCMF_FWVID_MODULES	0
+
 struct brcmf_fwvid_entry {
 	const char *name;
 	const struct brcmf_fwvid_ops *vops;
 	struct list_head drvr_list;
-#if IS_MODULE(CONFIG_BRCMFMAC)
+#if BRCMF_FWVID_MODULES
 	struct module *vmod;
 	struct completion reg_done;
 #endif
@@ -34,7 +41,7 @@ struct brcmf_fwvid_entry {
 
 static DEFINE_MUTEX(fwvid_list_lock);
 
-#if IS_MODULE(CONFIG_BRCMFMAC)
+#if BRCMF_FWVID_MODULES
 #define FWVID_ENTRY_INIT(_vid, _name) \
 	[BRCMF_FWVENDOR_ ## _vid] = { \
 		.name = #_name, \
@@ -48,7 +55,7 @@ static DEFINE_MUTEX(fwvid_list_lock);
 		.drvr_list = LIST_HEAD_INIT(fwvid_list[BRCMF_FWVENDOR_ ## _vid].drvr_list), \
 		.vops = _vid ## _VOPS \
 	}
-#endif /* IS_MODULE(CONFIG_BRCMFMAC) */
+#endif /* BRCMF_FWVID_MODULES */
 
 static struct brcmf_fwvid_entry fwvid_list[BRCMF_FWVENDOR_NUM] = {
 	FWVID_ENTRY_INIT(WCC, wcc),
@@ -56,7 +63,7 @@ static struct brcmf_fwvid_entry fwvid_list[BRCMF_FWVENDOR_NUM] = {
 	FWVID_ENTRY_INIT(BCA, bca),
 };
 
-#if IS_MODULE(CONFIG_BRCMFMAC)
+#if BRCMF_FWVID_MODULES
 static int brcmf_fwvid_request_module(enum brcmf_fwvendor fwvid)
 {
 	int ret;

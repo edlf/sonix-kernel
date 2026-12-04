@@ -6,3 +6,4 @@ obj-$(CONFIG_JZ_EFUSE_X2500)    += jz_efuse_x2500.o
 obj-$(CONFIG_RMEM)      += rmem.o
 obj-$(CONFIG_BCM_4345C5_RFKILL) += bt_power_bluesleep.o
 obj-$(CONFIG_HIBY_BT_POWER) += hiby-bt-power.o
+obj-$(CONFIG_HIBY_TCS1421) += hiby-tcs1421.o

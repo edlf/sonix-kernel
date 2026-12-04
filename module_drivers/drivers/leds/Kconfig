@@ -6,3 +6,11 @@ config LEDS_HIBY_SGM31324
 	  "sgm31324-leds" whose led_pattern selects one of the register
 	  patterns of its device tree node, and an optional white LED
 	  on a pin.
+
+config LEDS_TRIGGER_HIBY_BREATHING
+	tristate "LED Breathing Trigger (HiBy)"
+	depends on LEDS_TRIGGERS
+	help
+	  The "breathing" trigger of the HiBy 4.4 kernel: fades the LED
+	  up and down, breaths_per_min times a minute. The player uses it
+	  for the R1's red charging LED.

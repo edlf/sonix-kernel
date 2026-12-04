@@ -123,8 +123,8 @@ static int ingenic_adc_aux_resume(struct platform_device *pdev)
 
 int ingenic_adc_aux_sample_volt(enum aux_ch channels, struct ingenic_adc_aux *ingenic_adc_aux)
 {
-	unsigned long tmp;
-	unsigned int sadc_volt = 0;
+	long tmp;
+	int sadc_volt = 0;	/* signed: a timeout must stay an error */
 
 	if (!ingenic_adc_aux) {
 		printk("ingenic_adc_aux is null ! return\n");
