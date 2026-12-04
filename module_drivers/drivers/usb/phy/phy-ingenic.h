@@ -39,6 +39,8 @@ struct usb_phy_data {
 	bool    external_vbus_detect;
 	bool     disable_sw_switch_id;
 	spinlock_t sw_switch_id_lock;
+	struct usb_role_switch *role_sw;	/* with "usb-role-switch" */
+	int role;				/* enum usb_role */
 
 #ifdef TEST_USB_WAKEUP_FLAG
 	unsigned int wakeup_flag;

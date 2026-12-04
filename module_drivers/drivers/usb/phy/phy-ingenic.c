@@ -7,6 +7,7 @@
 #include <linux/clk.h>
 #include <soc/cpm.h>
 #include <linux/spinlock.h>
+#include <linux/usb/role.h>
 
 #include "phy-ingenic.h"
 
@@ -383,6 +384,72 @@ static ssize_t sw_switch_hsotg_store(struct device *dev, struct device_attribute
 
 static DEVICE_ATTR(sw_switch_hsotg, S_IWUSR, NULL, sw_switch_hsotg_store);
 
+/*
+ * The controller's ID input, overridden in CPM_USBRDT: low for host, high for
+ * device. With "usb-role-switch" in its node the PHY is a USB role switch,
+ * for a Type-C port controller to drive: the ID line the HiBy R3 Pro II's
+ * stock fusb302b_add drove from the Type-C data role. No role is device.
+ */
+static void usb_phy_set_id_host(struct usb_phy_data *usb_phy, bool host)
+{
+	unsigned int usbrdt;
+	unsigned long flags;
+
+	spin_lock_irqsave(&usb_phy->sw_switch_id_lock, flags);
+	usbrdt = cpm_inl(CPM_USBRDT);
+	usbrdt |= USBRDT_IDDIG_EN;
+	if (host)
+		usbrdt &= ~USBRDT_IDDIG_REG;
+	else
+		usbrdt |= USBRDT_IDDIG_REG;
+	cpm_outl(usbrdt, CPM_USBRDT);
+	spin_unlock_irqrestore(&usb_phy->sw_switch_id_lock, flags);
+}
+
+static int usb_phy_role_sw_set(struct usb_role_switch *sw, enum usb_role role)
+{
+	struct usb_phy_data *usb_phy = usb_role_switch_get_drvdata(sw);
+
+	usb_phy->role = role;
+	usb_phy_set_id_host(usb_phy, role == USB_ROLE_HOST);
+	dev_dbg(usb_phy->dev, "role %s\n", usb_role_string(role));
+	return 0;
+}
+
+static enum usb_role usb_phy_role_sw_get(struct usb_role_switch *sw)
+{
+	struct usb_phy_data *usb_phy = usb_role_switch_get_drvdata(sw);
+
+	return usb_phy->role;
+}
+
+static int usb_phy_role_sw_init(struct usb_phy_data *usb_phy)
+{
+	struct usb_role_switch_desc desc = {
+		.fwnode = dev_fwnode(usb_phy->dev),
+		.set = usb_phy_role_sw_set,
+		.get = usb_phy_role_sw_get,
+		.allow_userspace_control = true,
+		.driver_data = usb_phy,
+	};
+
+	if (!device_property_read_bool(usb_phy->dev, "usb-role-switch"))
+		return 0;
+
+	usb_phy->role = USB_ROLE_NONE;
+	usb_phy_set_id_host(usb_phy, false);
+	usb_phy->role_sw = usb_role_switch_register(usb_phy->dev, &desc);
+	if (IS_ERR(usb_phy->role_sw)) {
+		int err = PTR_ERR(usb_phy->role_sw);
+
+		usb_phy->role_sw = NULL;
+		dev_err(usb_phy->dev, "can't register the role switch, err: %d\n", err);
+		return err;
+	}
+	return 0;
+}
+
+
 static struct device_attribute *usb_phy_attributes[] = {
 	&dev_attr_sw_switch_hsotg,
 	NULL
@@ -618,6 +685,12 @@ static int ingenic_usb_phy_probe(struct platform_device *pdev)
 		return err;
 	}
 
+	err = usb_phy_role_sw_init(usb_phy);
+	if (err) {
+		usb_remove_phy(&usb_phy->phy);
+		return err;
+	}
+
 	if (!usb_phy->disable_sw_switch_id) {
 		device_create_node(&pdev->dev, usb_phy_attributes);
 	}
@@ -638,6 +711,8 @@ static int ingenic_usb_phy_remove(struct platform_device *pdev)
 	if (usb_phy->id_gpiod) {
 		cancel_delayed_work_sync(&usb_phy->id_work);
 	}
+
+	usb_role_switch_unregister(usb_phy->role_sw);
 
 	usb_phy->phy_priv->priv_data_exit(usb_phy);
 

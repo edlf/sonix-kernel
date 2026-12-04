@@ -24,6 +24,7 @@ obj-y += rtc/
 obj-y += watchdog/
 obj-y += irqchip/
 obj-y += input/
+obj-y += leds/
 obj-y += md_export/
 obj-y += cpufreq/
 obj-y += iio/

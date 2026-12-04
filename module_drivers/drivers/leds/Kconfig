@@ -1,0 +1,8 @@
+config LEDS_HIBY_SGM31324
+	tristate "SGMICRO SGM31324 LED (HiBy R3 Pro II)"
+	depends on I2C && OF && LEDS_CLASS
+	help
+	  The RGB LED controller of the HiBy R3 Pro II, as the LED
+	  "sgm31324-leds" whose led_pattern selects one of the register
+	  patterns of its device tree node, and an optional white LED
+	  on a pin.

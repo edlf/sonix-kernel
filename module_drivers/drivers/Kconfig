@@ -88,6 +88,9 @@ source "module_drivers/drivers/video/ingenic-jpeg/Kconfig"
 source "module_drivers/drivers/video/ingenic_S2D/Kconfig"
 
 
+comment "[LED] LED Drivers"
+source "module_drivers/drivers/leds/Kconfig"
+
 comment "---- MISC Device Drivers ----"
 source "module_drivers/drivers/misc/Kconfig"
 
