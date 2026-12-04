@@ -16,8 +16,6 @@
  *     switched by PF10 (reg_otg_vbus below).
  *   - AW95016 GPIO expander on i2c0 at 0x20, IRQ PA08, reset PA09: no driver.
  *   - SGM31324 LED driver on i2c0 at 0x30, white LED on PF11: no driver.
- *   - LCD: ST7701S SBTC033001 panel (480x720 RGB, 3-wire SPI on PA00/PA01,
- *     CS PB04, reset PB05): no panel driver for the DPU.
  *   - Key ladder on SADC channel 0 (play 0 mV, vol- 1115 mV, vol+ 1700 mV,
  *     next 2200 mV, idle 3300 mV), headset detect on channel 1, headset
  *     remote on channel 2: the X1600 SADC has no IIO driver here, so no
@@ -129,6 +127,19 @@
 		};
 	};
 
+	/* the LCD panel, set up over SPI on SCK PA00, MOSI PA01, CS PB04 */
+	panel: lcd-panel {
+		compatible = "hiby,r3proii-panel";
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&hiby_lcd_pins>;
+		pinctrl-1 = <&hiby_lcd_pclk_off>;
+		reset-gpios = <&gpb 5 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		spi-cs-gpios = <&gpb 4 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		spi-sck-gpios = <&gpa 0 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		spi-mosi-gpios = <&gpa 1 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		/* vcc-supply/vccio-supply: the AXP2101's BLDO1/BLDO2, no driver yet */
+	};
+
 	/* Wi-Fi reset line (BCM WL_REG_ON on PF02, cywdhd.sh) */
 	wifi_pwrseq: wifi-pwrseq {
 		compatible = "mmc-pwrseq-simple";
@@ -160,6 +171,22 @@
 		#ingenic,pincfg-cells = <3>;
 		#ingenic,pinmux-cells = <2>;
 		ingenic,pull-bitmap = <0xffffffff>;
+	};
+
+	/*
+	 * The LCD bus: RGB666 wired to the top 6 bits of each colour of the
+	 * 24-bit bus (PA02-PA07, PA10-PA15, PA18-PA23), PCLK PA24, VSYNC,
+	 * HSYNC, DE PA25-PA27. PA00/PA01 are the panel's SPI, not LCD pins.
+	 */
+	hiby_lcd_pins: hiby-lcd-pins {
+		ingenic,pinmux = <&gpa 2 7 &gpa 10 15 &gpa 18 27>;
+		ingenic,pinmux-funcsel = <PINCTL_FUNCTION0>;
+	};
+
+	/* the pixel clock released, low, while the panel is off */
+	hiby_lcd_pclk_off: hiby-lcd-pclk-off {
+		ingenic,pinmux = <&gpa 24 24>;
+		ingenic,pinmux-funcsel = <PINCTL_FUNCLOLVL>;
 	};
 
 	/*
@@ -304,6 +331,11 @@
 };
 
 &sadc {
+	status = "okay";
+};
+
+/* the LCD controller; the panel registers itself with it */
+&dpu {
 	status = "okay";
 };
 

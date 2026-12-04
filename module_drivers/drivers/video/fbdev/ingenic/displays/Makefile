@@ -26,6 +26,7 @@ obj-$(CONFIG_STAGE_G104X1L04) += panel-G104X1L04.o
 obj-$(CONFIG_STAGE_KD035HVFMD057) += panel-kd035hvfmd057.o
 obj-$(CONFIG_STAGE_GC9203) += panel-gc9203.o
 obj-$(CONFIG_STAGE_FW040) += panel-fw040.o
+obj-$(CONFIG_STAGE_HIBY) += panel-hiby.o
 obj-$(CONFIG_STAGE_FW035) += panel-fw035.o
 obj-$(CONFIG_STAGE_ATK7016) += panel-atk7016.o
 obj-$(CONFIG_STAGE_HC050IG40031) += panel-hc050ig40031.o

@@ -28,6 +28,7 @@
 #include <linux/delay.h>
 #include <linux/vmalloc.h>/*for vfree*/
 #include <linux/miscdevice.h>
+#include <linux/mutex.h>
 #include <irq.h>
 
 #include "ingenic_adc.h"
@@ -249,6 +250,41 @@ struct file_operations ingenic_adc_aux_fops = {
 };
 
 extern int key_fun_init(struct ingenic_adc_aux *ingenic_adc_aux);
+/* The probed AUX channels, for ingenic_adc_aux_read_mv() */
+static struct ingenic_adc_aux *aux_by_channel[SADC_AUX5 + 1];
+static DEFINE_MUTEX(aux_read_lock);
+
+/**
+ * ingenic_adc_aux_read_mv - read one AUX channel from another driver
+ * @channel: the AUX channel (0 to the SoC's last)
+ *
+ * Return: the voltage in mV, -EPROBE_DEFER while that channel's device has
+ * not probed, or another negative error.
+ */
+int ingenic_adc_aux_read_mv(unsigned int channel)
+{
+	struct ingenic_adc_aux *aux;
+	int mv;
+
+	if (channel >= ARRAY_SIZE(aux_by_channel))
+		return -EINVAL;
+
+	mutex_lock(&aux_read_lock);
+	aux = aux_by_channel[channel];
+	if (!aux) {
+		mutex_unlock(&aux_read_lock);
+		return -EPROBE_DEFER;
+	}
+	mv = ingenic_adc_aux_sample_volt(channel, aux);
+	mutex_unlock(&aux_read_lock);
+
+	/* a timeout comes back from sample_volt as a huge unsigned value */
+	if (mv < 0 || mv > VREF_ADC)
+		return -EIO;
+	return mv;
+}
+EXPORT_SYMBOL_GPL(ingenic_adc_aux_read_mv);
+
 static int ingenic_adc_aux_probe(struct platform_device *pdev)
 {
 	int ret = 0;
@@ -325,6 +361,12 @@ static int ingenic_adc_aux_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, ingenic_adc_aux);
 
+	if (pdev->id >= 0 && pdev->id < ARRAY_SIZE(aux_by_channel)) {
+		mutex_lock(&aux_read_lock);
+		aux_by_channel[pdev->id] = ingenic_adc_aux;
+		mutex_unlock(&aux_read_lock);
+	}
+
 #ifdef CONFIG_ADC_BASED_KEY_FUN
 	if (!strncmp(aux_name, "ingenic_adc_aux_1", strlen("ingenic_adc_aux_1"))) {
 		key_fun_init(ingenic_adc_aux);
@@ -343,6 +385,12 @@ err_free :
 static int ingenic_adc_aux_remove(struct platform_device *pdev)
 {
 	struct ingenic_adc_aux *ingenic_adc_aux = platform_get_drvdata(pdev);
+
+	if (pdev->id >= 0 && pdev->id < ARRAY_SIZE(aux_by_channel)) {
+		mutex_lock(&aux_read_lock);
+		aux_by_channel[pdev->id] = NULL;
+		mutex_unlock(&aux_read_lock);
+	}
 
 	misc_deregister(&ingenic_adc_aux->mdev);
 	free_irq(ingenic_adc_aux->irq, ingenic_adc_aux);

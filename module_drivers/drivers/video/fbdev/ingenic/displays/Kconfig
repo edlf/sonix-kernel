@@ -54,6 +54,15 @@ config STAGE_FW040
 	help
 		lcd panel FW040, for ingenicfb drivers.
 
+config STAGE_HIBY
+	tristate "HiBy R1 and R3 Pro II panels"
+	depends on FB_INGENIC_DISPLAYS_STAGE
+	help
+		The LCD panels of the HiBy R1 (LG35583 or ST7701S, 480x800)
+		and R3 Pro II (ST7701S SBTC033001, 480x720): parallel RGB,
+		set up over a bit-banged 3-wire SPI. The R1's panel is told
+		apart by a SADC channel (MFD_INGENIC_SADC_AUX).
+
 config STAGE_FW035
 	tristate "lcd panel FW035"
 	depends on FB_INGENIC_DISPLAYS_STAGE

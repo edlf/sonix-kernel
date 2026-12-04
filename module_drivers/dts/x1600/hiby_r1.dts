@@ -14,11 +14,10 @@
  *     aldo2 (touch), aldo4 (headset remote). U-Boot leaves bldo1/2 on.
  *   - CST8xx touch on i2c1 at 0x15, IRQ PA16, reset PA17, 480x800, aldo2:
  *     no driver (hynitron_cstxxx only knows the CST3xx).
- *   - LCD: LG35583/ST7701S panel (480x800 RGB, 3-wire SPI on PA00/PA01/PA30,
- *     reset PA31, panel ID on SADC channel 3): no panel driver for the DPU.
  *   - Key ladder on SADC channel 0 (play 0 mV, vol- 1000 mV, vol+ 1650 mV,
  *     idle 3300 mV) and headset detect on channel 1, headset remote on
  *     channel 2: the X1600 SADC has no IIO driver here, so no adc-keys.
+ *     (Channel 3, the panel ID, is read by the panel driver.)
  *   - The sound card: CS43131 on I2S, codec master clock 22.5792 MHz for
  *     44.1 kHz rates and 24.576 MHz for 48 kHz, AIC clock and frame master
  *     (x1600_hiby_r1_sound_card.c). The codec is described below; the
@@ -137,6 +136,21 @@
 		};
 	};
 
+	/* the LCD panel, set up over SPI on SCK PA00, MOSI PA01, CS PA30 */
+	panel: lcd-panel {
+		compatible = "hiby,r1-panel";
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&hiby_lcd_pins>;
+		pinctrl-1 = <&hiby_lcd_pclk_off>;
+		reset-gpios = <&gpa 31 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		spi-cs-gpios = <&gpa 30 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		spi-sck-gpios = <&gpa 0 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		spi-mosi-gpios = <&gpa 1 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		/* below 1000 mV: the LG35583, else the ST7701S */
+		hiby,id-adc-channel = <3>;
+		/* vcc-supply/vccio-supply: the AXP2101's BLDO1/BLDO2, no driver yet */
+	};
+
 	/* Wi-Fi reset line (BCM WL_REG_ON on PB03, cywdhd.r1) */
 	wifi_pwrseq: wifi-pwrseq {
 		compatible = "mmc-pwrseq-simple";
@@ -244,6 +258,11 @@
 	status = "okay";
 };
 
+/* the LCD controller; the panel registers itself with it */
+&dpu {
+	status = "okay";
+};
+
 /*
  * SPI NAND (Winbond W25N04KV or Zbit ZB35Q01C). The partitions come from
  * the table the burner wrote at 0x5800, as with the stock kernel.
@@ -309,6 +328,22 @@
  * (soc_aic.c). PB21-PB24 of the usual aic_pb group are GPIOs on the R1.
  */
 &pinctrl {
+	/*
+	 * The LCD bus: RGB666 wired to the top 6 bits of each colour of the
+	 * 24-bit bus (PA02-PA07, PA10-PA15, PA18-PA23), PCLK PA24, VSYNC,
+	 * HSYNC, DE PA25-PA27. PA00/PA01 are the panel's SPI, not LCD pins.
+	 */
+	hiby_lcd_pins: hiby-lcd-pins {
+		ingenic,pinmux = <&gpa 2 7 &gpa 10 15 &gpa 18 27>;
+		ingenic,pinmux-funcsel = <PINCTL_FUNCTION0>;
+	};
+
+	/* the pixel clock released, low, while the panel is off */
+	hiby_lcd_pclk_off: hiby-lcd-pclk-off {
+		ingenic,pinmux = <&gpa 24 24>;
+		ingenic,pinmux-funcsel = <PINCTL_FUNCLOLVL>;
+	};
+
 	r1_i2s_tx: r1-i2s-tx {
 		ingenic,pinmux = <&gpb 25 28>;
 		ingenic,pinmux-funcsel = <PINCTL_FUNCTION0>;
