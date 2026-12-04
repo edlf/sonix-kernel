@@ -486,12 +486,9 @@
 	keep-power-in-suspend;
 	ingenic,removal-manual;
 	/*
-	 * In-band SDIO interrupt from the controller. Without it the MMC core
-	 * polls the card with CMD52 every 10 ms. The out-of-band host wake
-	 * (PA08) stays unused: the AIC module never used it, and its polarity
-	 * for the BCM chip is unknown.
+	 * No cap-sdio-irq: as on stock, the MMC core polls the card. With the
+	 * in-band SDIO interrupt on, Wi-Fi found no networks (2026-12-04).
 	 */
-	cap-sdio-irq;
 	#address-cells = <1>;
 	#size-cells = <0>;
 

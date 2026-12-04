@@ -76,13 +76,7 @@ module_param(asoc_dma_debug, int, 0644);
 	} while(0)
 
 #define INGENIC_DMA_BUFFERSIZE_PREALLOC (32 * 1024)
-/*
- * Playback gets the 2 MiB of 4.4's soc_aic (AIC_PREALLOC_BYTES), allocated
- * once at boot, so a large buffer never depends on finding 2 MiB of
- * contiguous memory later. Capture keeps the small default.
- */
-#define INGENIC_DMA_BUFFERSIZE_MAX (2 * 1024 * 1024)
-#define INGENIC_DMA_PLAYBACK_PREALLOC INGENIC_DMA_BUFFERSIZE_MAX
+#define INGENIC_DMA_BUFFERSIZE_MAX (128 * 1024)
 struct ingenic_dma_pcm {
 	struct dma_chan *chan[SNDRV_PCM_STREAM_LAST + 1];
 	struct snd_soc_component_driver dai;
@@ -212,6 +206,255 @@ static void ingenic_pcm_adapt_sequence(struct snd_soc_component *component,
 	__aic_enable(aic);
 }
 
+/*
+ * The quiet stop: see ingenic_pcm_set_playback_hooks() in asoc-dma.h. What
+ * 4.4's soc_aic did (aic_quiet_stop), on the dmaengine ring.
+ */
+#define QUIET_LEAD_MS	1	/* ahead of the DMA, where the fade starts */
+#define QUIET_FADE_MS	4
+#define QUIET_ZERO_MS	200	/* silence after the fade, until the work zeroes the ring */
+#define QUIET_WAIT_MS	30	/* at most, for the DMA to get past the fade */
+
+static DEFINE_SPINLOCK(playback_hooks_lock);
+static struct ingenic_pcm_playback_hooks playback_hooks;
+
+void ingenic_pcm_set_playback_hooks(const struct ingenic_pcm_playback_hooks *hooks)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&playback_hooks_lock, flags);
+	if (hooks) {
+		playback_hooks = *hooks;
+	} else {
+		memset(&playback_hooks, 0, sizeof(playback_hooks));
+	}
+	spin_unlock_irqrestore(&playback_hooks_lock, flags);
+}
+EXPORT_SYMBOL_GPL(ingenic_pcm_set_playback_hooks);
+
+static struct ingenic_pcm_playback_hooks ingenic_pcm_hooks(void)
+{
+	struct ingenic_pcm_playback_hooks hooks;
+	unsigned long flags;
+
+	spin_lock_irqsave(&playback_hooks_lock, flags);
+	hooks = playback_hooks;
+	spin_unlock_irqrestore(&playback_hooks_lock, flags);
+	return hooks;
+}
+
+static void ingenic_pcm_wake(void)
+{
+	struct ingenic_pcm_playback_hooks hooks = ingenic_pcm_hooks();
+
+	if (hooks.wake) {
+		hooks.wake(hooks.data);
+	}
+}
+
+/* Before the ring is used again: a STOP still being carried out is finished. */
+static void ingenic_pcm_wait_stopped(struct ingenic_pcm_runtime_data *prtd)
+{
+	flush_work(&prtd->quiet_work);
+	while (atomic_read(&prtd->wait_stopdma)) {
+		msleep(10);
+	}
+}
+
+/* Out to memory, for a ring reached through a cached address. */
+static void ingenic_pcm_ring_sync(void *addr, unsigned int len)
+{
+	unsigned long a = (unsigned long)addr;
+
+	if (a < CKSEG1 || a >= CKSEG2) {
+		dma_cache_wback_inv(a, len);
+	}
+}
+
+/* Zeroes len bytes of the ring from off, across its end. */
+static void ingenic_pcm_ring_zero(unsigned char *area, unsigned int size,
+                                  unsigned int off, unsigned int len)
+{
+	unsigned int first = min(len, size - off);
+
+	memset(area + off, 0, first);
+	if (len > first) {
+		memset(area, 0, len - first);
+	}
+}
+
+/* Where the DMA reads, in bytes into the ring; prtd->pos without a residue. */
+static unsigned int ingenic_pcm_dma_pos(struct snd_pcm_substream *substream, bool no_residue)
+{
+	struct ingenic_pcm_runtime_data *prtd = substream_to_prtd(substream);
+	unsigned int size = snd_pcm_lib_buffer_bytes(substream);
+	struct dma_tx_state state;
+	enum dma_status status;
+
+	if (no_residue) {
+		return prtd->pos % size;
+	}
+	status = dmaengine_tx_status(prtd->dma_chan, prtd->cookie, &state);
+	if ((status == DMA_IN_PROGRESS || status == DMA_PAUSED) &&
+	    state.residue > 0 && state.residue <= size) {
+		return size - state.residue;
+	}
+	return 0;
+}
+
+static void ingenic_pcm_fade_frame(unsigned char *p, unsigned int frame, snd_pcm_format_t format, int gain)
+{
+	unsigned int b;
+
+	for (b = 0; b < frame; ) {
+		if (format == SNDRV_PCM_FORMAT_S16_LE) {
+			s16 *v = (s16 *)(p + b);
+
+			*v = (s16)(((s32)*v * gain) >> 8);
+			b += 2;
+		} else {
+			s32 *v = (s32 *)(p + b);
+			s32 x = *v;
+
+			if (format == SNDRV_PCM_FORMAT_S24_LE) {
+				x = (s32)((u32)x << 8) >> 8;
+			}
+			*v = (s32)(((s64)x * gain) >> 8);
+			b += 4;
+		}
+	}
+}
+
+/*
+ * The STOP trigger, with the stream lock held: fades the ring out from just
+ * ahead of the DMA, silences what follows, and leaves the DMA running for the
+ * work. False when there are no hooks: the STOP is the usual one.
+ */
+static bool ingenic_pcm_quiet_begin(struct snd_soc_component *component,
+                                    struct snd_pcm_substream *substream)
+{
+	struct ingenic_dma_pcm *ingenic_pcm = snd_soc_component_get_drvdata(component);
+	struct ingenic_pcm_runtime_data *prtd = substream_to_prtd(substream);
+	struct snd_pcm_runtime *runtime = substream->runtime;
+	struct ingenic_pcm_playback_hooks hooks = ingenic_pcm_hooks();
+	unsigned int size = snd_pcm_lib_buffer_bytes(substream);
+	unsigned int period = snd_pcm_lib_period_bytes(substream);
+	unsigned int frame = frames_to_bytes(runtime, 1);
+	unsigned int per_ms = runtime->rate * frame / 1000;
+	unsigned int pos, lead, fade, zero, frames, i;
+	bool pcm;
+
+	if (!hooks.quiet || !runtime->dma_area || !frame || !per_ms || !size) {
+		return false;
+	}
+
+	pcm = runtime->format == SNDRV_PCM_FORMAT_S16_LE ||
+	      runtime->format == SNDRV_PCM_FORMAT_S24_LE ||
+	      runtime->format == SNDRV_PCM_FORMAT_S32_LE;
+	prtd->quiet_faded = pcm && (!hooks.fade || hooks.fade(hooks.data));
+	prtd->quiet_len = 0;
+	prtd->quiet_wait_ms = QUIET_WAIT_MS;
+	prtd->quiet_no_residue = ingenic_pcm->no_residue;
+
+	if (prtd->quiet_faded) {
+		pos = rounddown(ingenic_pcm_dma_pos(substream, ingenic_pcm->no_residue), frame);
+		if (ingenic_pcm->no_residue) {
+			/* prtd->pos is the period the DMA is in: the fade starts after it */
+			lead = period;
+			prtd->quiet_wait_ms += period / per_ms;
+		} else {
+			lead = roundup(QUIET_LEAD_MS * per_ms, frame);
+		}
+		fade = roundup(QUIET_FADE_MS * per_ms, frame);
+
+		if (lead + fade < size / 2) {
+			frames = fade / frame;
+			for (i = 0; i < frames; i++) {
+				ingenic_pcm_fade_frame(runtime->dma_area + (pos + lead + i * frame) % size,
+				                       frame, runtime->format,
+				                       (frames - i) * 256 / frames);
+			}
+			zero = min(QUIET_ZERO_MS * per_ms, size - lead - fade);
+			ingenic_pcm_ring_zero(runtime->dma_area, size, (pos + lead + fade) % size, zero);
+			prtd->quiet_pos = pos;
+			prtd->quiet_len = lead + fade;
+		} else {
+			/* a ring too short to fade in: all of it silent at once */
+			memset(runtime->dma_area, 0, size);
+		}
+		ingenic_pcm_ring_sync(runtime->dma_area, size);
+	}
+
+	atomic_set(&prtd->quiet, 1);
+	schedule_work(&prtd->quiet_work);
+	return true;
+}
+
+/*
+ * Waits for the DMA to get past the fade, silences the whole ring, has the
+ * codec mute and power down with the clocks still running, then stops the
+ * DMA and the DAI as a STOP would have.
+ */
+static void ingenic_pcm_quiet_work(struct work_struct *work)
+{
+	struct ingenic_pcm_runtime_data *prtd =
+	    container_of(work, struct ingenic_pcm_runtime_data, quiet_work);
+	struct snd_pcm_substream *substream = prtd->substream;
+	struct snd_pcm_runtime *runtime = substream->runtime;
+	struct snd_soc_pcm_runtime *rtd = snd_pcm_substream_chip(substream);
+	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
+	struct ingenic_pcm_playback_hooks hooks = ingenic_pcm_hooks();
+	unsigned int size = snd_pcm_lib_buffer_bytes(substream);
+	unsigned long deadline = jiffies + msecs_to_jiffies(prtd->quiet_wait_ms);
+	unsigned int done;
+	int ret, i;
+
+	if (prtd->quiet_len) {
+		for (;;) {
+			if (prtd->quiet_no_residue) {
+				/* nothing to read the position from: the whole wait */
+				msleep(prtd->quiet_wait_ms);
+				break;
+			}
+			done = (ingenic_pcm_dma_pos(substream, false) + size - prtd->quiet_pos) % size;
+			/* more than half a ring is the DMA still short of quiet_pos */
+			if (done >= prtd->quiet_len && done < size / 2) {
+				break;
+			}
+			if (time_after(jiffies, deadline)) {
+				break;
+			}
+			usleep_range(1000, 1100);
+		}
+	}
+	if (prtd->quiet_faded) {
+		/* past the fade: the rest of the ring silent too, before the DMA wraps */
+		memset(runtime->dma_area, 0, size);
+		ingenic_pcm_ring_sync(runtime->dma_area, size);
+	}
+
+	if (hooks.quiet) {
+		hooks.quiet(hooks.data);
+	}
+
+	/* as the STOP trigger: a PDMA in the middle of a descriptor may say busy */
+	ret = dmaengine_terminate_all(prtd->dma_chan);
+	for (i = 0; ret == -EBUSY && i < 20; i++) {
+		msleep(5);
+		ret = dmaengine_terminate_all(prtd->dma_chan);
+	}
+	if (ret == -EBUSY) {
+		atomic_set(&prtd->wait_stopdma, 1);
+		atomic_set(&prtd->quiet, 0);
+		schedule_delayed_work(&prtd->stopdma_delayed_work, prtd->stopdma_delayed_jiffies);
+		return;
+	}
+	atomic_set(&prtd->quiet, 0);
+	if (cpu_dai->driver->ops->trigger) {
+		cpu_dai->driver->ops->trigger(substream, SNDRV_PCM_TRIGGER_STOP, cpu_dai);
+	}
+}
+
 static int ingenic_pcm_hw_params(struct snd_soc_component *component, struct snd_pcm_substream *substream,
                                  struct snd_pcm_hw_params *params)
 {
@@ -243,9 +486,7 @@ static int ingenic_pcm_hw_params(struct snd_soc_component *component, struct snd
 		return ret;
 	}
 
-	while (atomic_read(&prtd->wait_stopdma)) {
-		msleep(10);
-	}
+	ingenic_pcm_wait_stopped(prtd);
 
 	prtd->stopdma_delayed_jiffies =  2 * (params_period_size(params) * HZ / params_rate(params));
 	ret = snd_pcm_lib_malloc_pages(substream, params_buffer_bytes(params));
@@ -265,9 +506,7 @@ static int ingenic_pcm_hw_free(struct snd_soc_component *component, struct snd_p
 
 	DMA_SUBSTREAM_MSG(substream, "%s enter\n", __func__);
 
-	while (atomic_read(&prtd->wait_stopdma)) {
-		msleep(10);
-	}
+	ingenic_pcm_wait_stopped(prtd);
 
 	return snd_pcm_lib_free_pages(substream);
 }
@@ -278,9 +517,7 @@ static int ingenic_pcm_prepare(struct snd_soc_component *component, struct snd_p
 
 	DMA_SUBSTREAM_MSG(substream, "%s enter\n", __func__);
 
-	while (atomic_read(&prtd->wait_stopdma)) {
-		msleep(10);
-	}
+	ingenic_pcm_wait_stopped(prtd);
 
 	return 0;
 }
@@ -291,6 +528,10 @@ static void ingenic_pcm_dma_complete(void *data)
 	struct ingenic_pcm_runtime_data *prtd = substream_to_prtd(substream);
 
 	if (!prtd->act) {
+		return;
+	}
+	/* the stream is stopped; the quiet work stops the DMA */
+	if (atomic_read(&prtd->quiet)) {
 		return;
 	}
 
@@ -357,13 +598,14 @@ static int ingenic_pcm_prepare_and_submit(struct snd_pcm_substream *substream)
 
 static int ingenic_pcm_trigger(struct snd_soc_component *component, struct snd_pcm_substream *substream, int cmd)
 {
+	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct ingenic_pcm_runtime_data *prtd = substream_to_prtd(substream);
 	int ret;
 
 	DMA_SUBSTREAM_MSG(substream, "%s enter cmd %d\n", __func__, cmd);
 	switch (cmd) {
 		case SNDRV_PCM_TRIGGER_START:
-			if (atomic_read(&prtd->wait_stopdma)) {
+			if (ingenic_pcm_stopping(prtd)) {
 				return -EPIPE;
 			}
 
@@ -372,16 +614,29 @@ static int ingenic_pcm_trigger(struct snd_soc_component *component, struct snd_p
 				return ret;
 			}
 			dma_async_issue_pending(prtd->dma_chan);
+			if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+				ingenic_pcm_wake();
+			}
 			break;
-		case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
+		case SNDRV_PCM_TRIGGER_RESUME:
 		case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
-			/* the AIC's DMA request, switched by the DAI, holds the channel */
+			dmaengine_resume(prtd->dma_chan);
 			break;
 		case SNDRV_PCM_TRIGGER_SUSPEND:
-			/* no RESUME: the stream is prepared and started again */
-			dmaengine_terminate_all(prtd->dma_chan);
+			if (runtime->info & SNDRV_PCM_INFO_PAUSE) {
+				dmaengine_pause(prtd->dma_chan);
+			} else {
+				dmaengine_terminate_all(prtd->dma_chan);
+			}
+			break;
+		case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
+			dmaengine_pause(prtd->dma_chan);
 			break;
 		case SNDRV_PCM_TRIGGER_STOP:
+			if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK &&
+			    ingenic_pcm_quiet_begin(component, substream)) {
+				break;
+			}
 			ret = dmaengine_terminate_all(prtd->dma_chan);
 			if (ret == -EBUSY) {
 				schedule_delayed_work(&prtd->stopdma_delayed_work,
@@ -540,18 +795,13 @@ static int ingenic_pcm_open(struct snd_soc_component *component, struct snd_pcm_
 		dma_data = snd_soc_dai_get_dma_data(cpu_dai, substream);
 		memset(&hw, 0, sizeof(hw));
 		hw.buffer_bytes_max = INGENIC_DMA_BUFFERSIZE_MAX;
-		hw.period_bytes_max = INGENIC_DMA_BUFFERSIZE_MAX / 4;
+		hw.period_bytes_max = (32 * 1024);
 		hw.period_bytes_min = 1024;
 		hw.periods_max = 64;    /*INGENIC PDMA LIMITE*/
 		hw.periods_min = 4;
 		hw.fifo_size = dma_data->fifo_size;
-		/*
-		 * Pause without the DMA engine, which cannot: the AIC stops
-		 * asking for data (the I2S DAI's trigger), so the channel
-		 * waits where it is and goes on at the release.
-		 */
 		hw.info = SNDRV_PCM_INFO_MMAP | SNDRV_PCM_INFO_MMAP_VALID |
-		          SNDRV_PCM_INFO_INTERLEAVED | SNDRV_PCM_INFO_PAUSE;
+		          SNDRV_PCM_INFO_INTERLEAVED;
 		ret = dma_get_slave_caps(chan, &dma_caps);
 		if (ret == 0) {
 			if (dma_caps.residue_granularity <= DMA_RESIDUE_GRANULARITY_SEGMENT) {
@@ -559,6 +809,9 @@ static int ingenic_pcm_open(struct snd_soc_component *component, struct snd_pcm_
 			}
 			if (dma_caps.residue_granularity == DMA_RESIDUE_GRANULARITY_DESCRIPTOR) {
 				ingenic_pcm->no_residue = 1;
+			}
+			if (dma_caps.cmd_pause) {
+				hw.info |= SNDRV_PCM_INFO_PAUSE | SNDRV_PCM_INFO_RESUME;
 			}
 			if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
 				addr_widths = dma_caps.dst_addr_widths;
@@ -609,6 +862,8 @@ static int ingenic_pcm_open(struct snd_soc_component *component, struct snd_pcm_
 	INIT_DELAYED_WORK(&prtd->stopdma_delayed_work, stopdma_delayed_work);
 	prtd->stopdma_delayed_jiffies = 0;
 	atomic_set(&prtd->wait_stopdma, 0);
+	INIT_WORK(&prtd->quiet_work, ingenic_pcm_quiet_work);
+	atomic_set(&prtd->quiet, 0);
 	substream->runtime->private_data = prtd;
 
 	//  ingenic_pcm_open_debug_file(substream);
@@ -621,6 +876,7 @@ static int ingenic_pcm_close(struct snd_soc_component *component, struct snd_pcm
 
 	DMA_DEBUG_MSG("%s enter\n", __func__);
 
+	flush_work(&prtd->quiet_work);
 	BUG_ON(atomic_read(&prtd->wait_stopdma));
 	flush_delayed_work(&prtd->stopdma_delayed_work);
 
@@ -677,9 +933,6 @@ static int ingenic_pcm_new(struct snd_soc_component *component, struct snd_soc_p
 		snd_pcm_lib_preallocate_pages(substream,
 		                              SNDRV_DMA_TYPE_DEV_IRAM,
 		                              ingenic_pcm->chan[i]->device->dev,
-		                              i == SNDRV_PCM_STREAM_PLAYBACK &&
-		                              !ingenic_pcm->hardware ?
-		                              INGENIC_DMA_PLAYBACK_PREALLOC :
 		                              ingenic_pcm->prealloc_buffersize,
 		                              ingenic_pcm->hardware ?
 		                              ingenic_pcm->hardware->buffer_bytes_max :

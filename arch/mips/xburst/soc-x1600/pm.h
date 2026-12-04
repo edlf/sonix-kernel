@@ -118,7 +118,11 @@ while ((*((volatile unsigned int*)(U_IOBASE + OFF_LSR)) & (LSR_TDRQ | LSR_TEMT))
 		__asm__ volatile("nop\n\t");			\
 	}while(0)
 
-static inline void serial_put_hex(unsigned int x) {
+/*
+ * Runs from TCSM while DDR is in self-refresh: it must be inlined into its
+ * caller, never emitted out of line in kernel text (which lives in DDR).
+ */
+static __always_inline void serial_put_hex(unsigned int x) {
 	int i;
 	unsigned int d;
 	for(i = 7;i >= 0;i--) {

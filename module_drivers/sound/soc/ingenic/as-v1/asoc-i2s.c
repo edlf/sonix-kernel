@@ -220,8 +220,12 @@ static int ingenic_i2s_startup(struct snd_pcm_substream *substream,
 
 	if (!ingenic_i2s->i2s_mode) {
 		__aic_select_i2s(aic);
-		/* an underrun sends zeros, not the last sample again (as 4.4) */
-		__i2s_play_zero(aic);
+		/*
+		 * An underrun repeats the last sample: a held level, where zeros
+		 * stepped to 0 and clicked at track changes on the R1. What the
+		 * DMA ring replays on an underrun is the player's silence fill.
+		 */
+		__i2s_play_lastsample(aic);
 
 		if (ingenic_i2s->priv->have_share_clk) {
 #ifdef CONFIG_SND_ASOC_INGENIC_SHARE_CLK
@@ -406,7 +410,7 @@ static int ingenic_i2s_trigger(struct snd_pcm_substream *substream, int cmd, str
 		case SNDRV_PCM_TRIGGER_START:
 		case SNDRV_PCM_TRIGGER_RESUME:
 		case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
-			if (atomic_read(&prtd->wait_stopdma)) {
+			if (ingenic_pcm_stopping(prtd)) {
 				return -EPIPE;
 			}
 			I2S_DEBUG_MSG("i2s start\n");
@@ -416,7 +420,7 @@ static int ingenic_i2s_trigger(struct snd_pcm_substream *substream, int cmd, str
 		case SNDRV_PCM_TRIGGER_STOP:
 		case SNDRV_PCM_TRIGGER_SUSPEND:
 		case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
-			if (atomic_read(&prtd->wait_stopdma)) {
+			if (ingenic_pcm_stopping(prtd)) {
 				return 0;
 			}
 			I2S_DEBUG_MSG("i2s stop\n");

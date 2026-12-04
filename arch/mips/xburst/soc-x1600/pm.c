@@ -179,7 +179,7 @@ static void x1600_pm_gate_check(void)
 
 
 
-static void ddrp_auto_calibration(void)
+static __always_inline void ddrp_auto_calibration(void)
 {
 	unsigned int reg;
 	unsigned int timeout = 0xffffff;
@@ -493,16 +493,25 @@ static noinline void cpu_resume(void)
 }
 
 
+/*
+ * cpu_sleep() and cpu_resume() are copied to TCSM and run there while DDR is
+ * in self-refresh, so they must not call anything in kernel text. The generic
+ * inl()/outl() behind cpm_inl()/cpm_outl() are not guaranteed to be inlined
+ * (gcc 12 at -Os emits them out of line), so use plain KSEG1 accesses here.
+ */
+#define tcsm_cpm_inl(off)	(*(volatile unsigned int *)(CKSEG1ADDR(CPM_IOBASE) + (off)))
+#define tcsm_cpm_outl(val, off)	(*(volatile unsigned int *)(CKSEG1ADDR(CPM_IOBASE) + (off)) = (val))
+
 static noinline void cpu_sleep(void)
 {
 
 	TCSM_PCHAR('C');
 
-	sleep_param->cpu_div = cpm_inl(CPM_CPCCR) & 0xf;
+	sleep_param->cpu_div = tcsm_cpm_inl(CPM_CPCCR) & 0xf;
 
 	blast_dcache32();
 	blast_scache32();
-	__sync();
+	__asm__ volatile("sync" ::: "memory");	/* __sync() may be out of line */
 	__fast_iob();
 
 	{
@@ -510,21 +519,21 @@ static noinline void cpu_sleep(void)
 		unsigned int val, div;
 
 		/* change disable */
-		val = cpm_inl(CPM_CPCCR);
+		val = tcsm_cpm_inl(CPM_CPCCR);
 		val &= ~(1 << 22);
-		cpm_outl(val, CPM_CPCCR);
+		tcsm_cpm_outl(val, CPM_CPCCR);
 
 		/* div cpu = div l2c */
 		div = val & (0xf << 4);
 		val &= ~0xf;
 		val |= (div >> 4);
-		cpm_outl(val, CPM_CPCCR);
+		tcsm_cpm_outl(val, CPM_CPCCR);
 
 		/* change enable */
 		val |= (1 << 22);
-		cpm_outl(val, CPM_CPCCR);
+		tcsm_cpm_outl(val, CPM_CPCCR);
 
-		while (cpm_inl(CPM_CPCSR) & 1);
+		while (tcsm_cpm_inl(CPM_CPCSR) & 1);
 	}
 
 	TCSM_PCHAR('D');

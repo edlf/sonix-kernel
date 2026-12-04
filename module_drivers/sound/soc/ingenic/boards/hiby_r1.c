@@ -39,28 +39,45 @@
 // DoP standard, the upstream driver and HiBy's own R3 Pro II driver (the same
 // codec family) set for it, and what is kept here.
 //
-// Each prepare also writes what the 4.4 driver's register table set and the
-// upstream driver leaves at reset: the PCM path's ramp (zero-cross, not soft
-// ramp), the class H mode, the headphone output bit 0 and two undocumented
-// PCM registers. The DSD path is muted whenever it does not play DoP.
+// The 4.4 driver's register table also set the PCM path's ramp (zero-cross,
+// not soft ramp), the class H mode, the headphone output bit 0 and two
+// undocumented PCM registers. Those are left at the codec's reset values
+// here: with them the R1 clicked at every track change. The DSD path is
+// muted whenever it does not play DoP.
 //
 // "Output Port Switch" only keeps its value: the codec powers itself down
-// 100 ms after the last stream closes (runtime PM), which covers what 4.4
-// did on ports other than 2 and 3. The DAPM power-down at close is not
-// delayed (ignore_pmdown_time), so the output is muted at once, against the
-// pops of a clock stopping under a running output.
+// 6 s after the last stream closes (runtime PM), which covers what 4.4
+// did on ports other than 2 and 3. The DAPM power-down at close keeps ASoC's
+// 5 s delay: the player closes and reopens the PCM on some track changes,
+// and powering the output down and up for each of those was audible.
+//
+// Every stop and start of a stream is quiet, as the 4.4 driver made it with
+// soc_aic's quiet and wake callbacks (ingenic_pcm_set_playback_hooks()). The
+// I2S clocks stop at every track change, seek, pause and stop, and a DAC
+// whose output is live when they stop or start pops in the headphones. At a
+// STOP the DMA fades the music out and plays silence, the clocks running;
+// hiby_r1_quiet() mutes both paths and powers the headphone amplifier down
+// under them, and only then do the DMA and the I2S stop. Once the next
+// stream runs, hiby_r1_wake_fn() brings the amplifier up with the pop-free
+// setting held around it and lets the paths go. Nothing of that goes
+// through DAPM, which still powers the output down pmdown_time after the
+// last stream (and finds it so already).
 //
 // MCLK is 22.5792 MHz for the 44.1 kHz rates and 24.576 MHz for the others,
 // the two the CS43131 takes without its PLL (which needs its interrupt, not
 // wired here). The bit clock is 64 fs.
 
+#include <linux/delay.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
+#include <linux/workqueue.h>
 #include <sound/pcm_params.h>
 #include <sound/soc.h>
 
 #include "../as-v1/asoc-aic.h"
+#include "../as-v1/asoc-dma.h"
 
 #define MCLK_44K1		22579200
 #define MCLK_48K		24576000
@@ -89,12 +106,12 @@
 #define CS43131_PCM_VOL_A	0x090002
 #define CS43131_FILTER_HPF	0x02
 #define CS43131_FILTER_NOS	0x20
-#define CS43131_HP_OUT_CTL_1	0x080000
+#define CS43131_PWDN_CTL	0x020000
+#define CS43131_PDN_HP		0x10	// the headphone amplifier
 #define CS43131_PCM_PATH_CTL_1	0x090003
-#define CS43131_PCM_RAMP	0xfc	// all but the two mute bits
-#define CS43131_PCM_UNDOC_A	0x09000a
-#define CS43131_PCM_UNDOC_B	0x09000b
-#define CS43131_CLASS_H_CTL	0x0b0000
+#define CS43131_PCM_MUTE	0x03
+#define CS43131_DXD1		0x010010	// 0x99 opens the DXD registers
+#define CS43131_DXD13		0x080032	// 0x20: the pop-free setting
 
 struct hiby_r1 {
 	struct snd_soc_card card;
@@ -107,6 +124,9 @@ struct hiby_r1 {
 	bool dop;
 	bool dop_running;	// the current stream is DoP
 	bool mute, soft_mute;	// kept only
+	bool quieted;		// muted and the amplifier off by hiby_r1_quiet()
+	struct work_struct wake_work;
+	struct ingenic_pcm_playback_hooks hooks;
 };
 
 enum {
@@ -256,16 +276,6 @@ static const struct snd_kcontrol_new hiby_r1_controls[] = {
 	HIBY_R1_CTL("Soft Mute", HIBY_R1_SOFT_MUTE, 1),
 };
 
-// What the 4.4 driver's table set where the upstream driver keeps the reset
-// value (the rest of that table is what upstream's hw_params and DAPM write).
-static void hiby_r1_write_init(struct snd_soc_component *codec)
-{
-	snd_soc_component_update_bits(codec, CS43131_PCM_PATH_CTL_1, CS43131_PCM_RAMP, 0x90);
-	snd_soc_component_write(codec, CS43131_CLASS_H_CTL, 0x06);
-	snd_soc_component_update_bits(codec, CS43131_HP_OUT_CTL_1, 0x01, 0x01);
-	snd_soc_component_write(codec, CS43131_PCM_UNDOC_A, 0xf0);
-	snd_soc_component_write(codec, CS43131_PCM_UNDOC_B, 0x0c);
-}
 
 // After the codec's hw_params, which set the port up for PCM: for DoP the
 // DSD path takes the port's data instead, as upstream's DoP DAI sets it.
@@ -283,7 +293,6 @@ static int hiby_r1_prepare(struct snd_pcm_substream *substream)
 	r1->dop_running = false;
 	mutex_unlock(&r1->lock);
 
-	hiby_r1_write_init(codec);
 	if (!dop) {
 		snd_soc_component_update_bits(codec, CS43131_DSD_PATH_CTL_1, CS43131_DSD_MUTE,
 					      CS43131_DSD_MUTE);
@@ -349,8 +358,108 @@ static int hiby_r1_link_init(struct snd_soc_pcm_runtime *rtd)
 	return 0;
 }
 
+// The quiet hook, from the DMA's work: playback is stopping, silence (or,
+// for DoP, the music) is going out and the clocks still run. What the 4.4
+// driver's cs43131_quiet() did: both paths muted, then the amplifier powered
+// down while the DAC is still clocked.
+static void hiby_r1_quiet(void *data)
+{
+	struct hiby_r1 *r1 = data;
+	struct snd_soc_component *codec = r1->codec;
+	unsigned int pwdn;
+
+	if (!codec)
+		return;
+	cancel_work_sync(&r1->wake_work);
+	mutex_lock(&r1->lock);
+	snd_soc_component_update_bits(codec, CS43131_PCM_PATH_CTL_1, CS43131_PCM_MUTE,
+				      CS43131_PCM_MUTE);
+	snd_soc_component_update_bits(codec, CS43131_DSD_PATH_CTL_1, CS43131_DSD_MUTE,
+				      CS43131_DSD_MUTE);
+	r1->quieted = true;
+	mutex_unlock(&r1->lock);
+	msleep(10);
+
+	mutex_lock(&r1->lock);
+	pwdn = snd_soc_component_read(codec, CS43131_PWDN_CTL);
+	if (!(pwdn & CS43131_PDN_HP))
+		snd_soc_component_update_bits(codec, CS43131_PWDN_CTL, CS43131_PDN_HP,
+					      CS43131_PDN_HP);
+	mutex_unlock(&r1->lock);
+	if (!(pwdn & CS43131_PDN_HP))
+		msleep(50);
+}
+
+// The next stream runs. The amplifier comes up as the cs43130 driver's DAPM
+// brings up the CS43131's (and as 4.4's cs43131_wake_fn() did), if it is
+// still down: a DAPM power-down and up since the quiet has done it already.
+// Then the paths are let go: PCM always, DSD for DoP.
+static void hiby_r1_wake_fn(struct work_struct *work)
+{
+	struct hiby_r1 *r1 = container_of(work, struct hiby_r1, wake_work);
+	struct snd_soc_component *codec = r1->codec;
+
+	if (!codec)
+		return;
+	mutex_lock(&r1->lock);
+	if (!r1->quieted)
+		goto out;
+	if (snd_soc_component_read(codec, CS43131_PWDN_CTL) & CS43131_PDN_HP) {
+		snd_soc_component_write(codec, CS43131_DXD1, 0x99);
+		snd_soc_component_write(codec, CS43131_DXD13, 0x20);
+		snd_soc_component_write(codec, CS43131_DXD1, 0);
+		snd_soc_component_update_bits(codec, CS43131_PWDN_CTL, CS43131_PDN_HP, 0);
+		usleep_range(10000, 10050);
+		snd_soc_component_write(codec, CS43131_DXD1, 0x99);
+		usleep_range(12000, 12010);
+		snd_soc_component_write(codec, CS43131_DXD13, 0);
+		snd_soc_component_write(codec, CS43131_DXD1, 0);
+	}
+	snd_soc_component_update_bits(codec, CS43131_PCM_PATH_CTL_1, CS43131_PCM_MUTE, 0);
+	if (r1->dop_running)
+		snd_soc_component_update_bits(codec, CS43131_DSD_PATH_CTL_1, CS43131_DSD_MUTE, 0);
+	r1->quieted = false;
+out:
+	mutex_unlock(&r1->lock);
+}
+
+// The wake hook, from the START trigger: may not sleep.
+static void hiby_r1_wake(void *data)
+{
+	struct hiby_r1 *r1 = data;
+
+	schedule_work(&r1->wake_work);
+}
+
+// Asked at the STOP: a DoP stream is not faded into zeros, which on the DSD
+// path are not silence; it is muted over the music instead. Atomic: read
+// without the lock.
+static bool hiby_r1_fade(void *data)
+{
+	struct hiby_r1 *r1 = data;
+
+	return !READ_ONCE(r1->dop_running);
+}
+
+static int hiby_r1_card_remove(struct snd_soc_card *card)
+{
+	struct hiby_r1 *r1 = snd_soc_card_get_drvdata(card);
+
+	ingenic_pcm_set_playback_hooks(NULL);
+	cancel_work_sync(&r1->wake_work);
+	return 0;
+}
+
 // The codec is known once the card is up: what the player set before that
 // is written now.
+//
+// ASoC drops the codec's runtime PM reference as soon as a stream closes, and
+// the cs43130 driver powers the chip off (reset low, supplies off) 100 ms
+// later. The DAPM power-down that mutes the output waits pmdown_time (5 s),
+// so the output was cut while still live: a click at every track change
+// where the player closes and reopens the PCM. The autosuspend delay is set
+// past pmdown_time, so the codec stays on across a track change and goes off
+// only after DAPM has muted and powered the output down.
 static int hiby_r1_late_probe(struct snd_soc_card *card)
 {
 	struct hiby_r1 *r1 = snd_soc_card_get_drvdata(card);
@@ -360,10 +469,17 @@ static int hiby_r1_late_probe(struct snd_soc_card *card)
 		return -EINVAL;
 	mutex_lock(&r1->lock);
 	r1->codec = asoc_rtd_to_codec(rtd, 0)->component;
+	pm_runtime_set_autosuspend_delay(r1->codec->dev, rtd->pmdown_time + 1000);
 	hiby_r1_write_volume(r1, HIBY_R1_LEFT);
 	hiby_r1_write_volume(r1, HIBY_R1_RIGHT);
 	hiby_r1_write_filter(r1);
 	mutex_unlock(&r1->lock);
+
+	r1->hooks.quiet = hiby_r1_quiet;
+	r1->hooks.wake = hiby_r1_wake;
+	r1->hooks.fade = hiby_r1_fade;
+	r1->hooks.data = r1;
+	ingenic_pcm_set_playback_hooks(&r1->hooks);
 	return 0;
 }
 
@@ -432,6 +548,7 @@ static int hiby_r1_probe(struct platform_device *pdev)
 	if (!r1 || !link || !comps)
 		return -ENOMEM;
 	mutex_init(&r1->lock);
+	INIT_WORK(&r1->wake_work, hiby_r1_wake_fn);
 	r1->volume[HIBY_R1_LEFT] = -1;
 	r1->volume[HIBY_R1_RIGHT] = -1;
 	card = &r1->card;
@@ -456,7 +573,9 @@ static int hiby_r1_probe(struct platform_device *pdev)
 	link->playback_only = 1;
 	link->ops = &hiby_r1_ops;
 	link->init = hiby_r1_link_init;
-	link->ignore_pmdown_time = 1;
+	// At a STOP the DMA first (its quiet stop keeps the I2S running), then
+	// the I2S, which then leaves the stopping to the DMA's work.
+	link->trigger_stop = SND_SOC_TRIGGER_ORDER_LDC;
 
 	card->dev = dev;
 	card->owner = THIS_MODULE;
@@ -466,6 +585,7 @@ static int hiby_r1_probe(struct platform_device *pdev)
 	card->controls = hiby_r1_controls;
 	card->num_controls = ARRAY_SIZE(hiby_r1_controls);
 	card->late_probe = hiby_r1_late_probe;
+	card->remove = hiby_r1_card_remove;
 	snd_soc_card_set_drvdata(card, r1);
 
 	ret = devm_snd_soc_register_card(dev, card);
