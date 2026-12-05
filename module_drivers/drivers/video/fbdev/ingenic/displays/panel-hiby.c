@@ -38,6 +38,22 @@
 
 #define LCD_ID_ST7701S_MV	1000	/* at or above: the ST7701S */
 #define R1_MIN_OFF_MS		300	/* firmware 2.0: 30 jiffies at HZ=100 */
+#define SLEEP_IN_OUT_MS		120	/* both ICs: Sleep In to Sleep Out */
+
+/*
+ * R1: a screen blank leaves the panel in Sleep In with its supplies up,
+ * instead of powering it down, and the unblank needs only Sleep Out and
+ * Display On -- about 150 ms less than the power-up, reset and set-up. A
+ * suspend and the shutdown still power it down. Firmware 2.0 always powers
+ * the panel down; the sleep costs nothing measurable: screen off while
+ * playing, 0.23-0.30 W from USB either way (on an inline meter), the panel
+ * asleep being well under 1 mW of it. Read at each blank, so it can be
+ * changed at run time (/sys/module/panel_hiby/parameters/blank_sleep), or
+ * at boot with panel_hiby.blank_sleep=0.
+ */
+static bool blank_sleep = true;
+module_param(blank_sleep, bool, 0644);
+MODULE_PARM_DESC(blank_sleep, "R1: a blank puts the panel to sleep instead of powering it down");
 
 #if IS_REACHABLE(CONFIG_MFD_INGENIC_SADC_AUX)
 int ingenic_adc_aux_read_mv(unsigned int channel);
@@ -70,6 +86,8 @@ struct hiby_panel {
 	int power;			/* FB_BLANK_* */
 	int power_at_suspend;
 	unsigned long off_since;	/* jiffies */
+	bool asleep;			/* blanked, but in Sleep In, powered */
+	unsigned long asleep_since;	/* jiffies */
 };
 
 /* --- bit-banged SPI ---------------------------------------------------- */
@@ -493,6 +511,48 @@ static void r3proii_power_off(struct hiby_panel *p)
 	p->off_since = jiffies;
 }
 
+/* R1, supplies up: Display Off, a frame, Sleep In, pixel clock pin released */
+static void r1_sleep(struct hiby_panel *p)
+{
+	if (p->st7701s) {
+		spi_write9(p, CMD(0x28));
+		msleep(20);
+		spi_write9(p, CMD(0x10));
+	} else {
+		lg_writecomm(p, 0x2800);
+		msleep(20);
+		lg_writecomm(p, 0x1000);
+	}
+	msleep(5);
+	pins_select(p, p->pins_sleep);
+	p->asleep_since = jiffies;
+}
+
+/*
+ * R1 out of r1_sleep(): the pixel clock back first, then Sleep Out, the
+ * set-up's own wait after it, and Display On. The registers kept their
+ * values through the sleep.
+ */
+static void r1_wake(struct hiby_panel *p)
+{
+	unsigned long ready = p->asleep_since + msecs_to_jiffies(SLEEP_IN_OUT_MS);
+
+	if (time_before(jiffies, ready))
+		msleep(jiffies_to_msecs(ready - jiffies));
+
+	pins_select(p, p->pins_default);
+	if (p->st7701s) {
+		spi_write9(p, CMD(0x11));
+		msleep(120);
+		spi_write9(p, CMD(0x29));
+	} else {
+		lg_writecomm(p, 0x1100);
+		msleep(130);
+		lg_writecomm(p, 0x2900);
+		lg_writecomm(p, 0x2c00);
+	}
+}
+
 #define POWER_IS_ON(pwr)	((pwr) <= FB_BLANK_NORMAL)
 
 /*
@@ -505,28 +565,48 @@ static void r3proii_power_off(struct hiby_panel *p)
  * backlight_enable() turns it on: the core's FB_EVENT_BLANK handler just
  * toggles the blank bit. The level stays whatever was last written.
  */
-static int hiby_panel_set_power(struct lcd_device *lcd, int power)
+static int panel_power(struct hiby_panel *p, int power, bool may_sleep)
 {
-	struct hiby_panel *p = lcd_get_data(lcd);
 	int ret = 0;
+
+	may_sleep = may_sleep && p->model == PANEL_R1;
 
 	mutex_lock(&p->lock);
 	if (POWER_IS_ON(power) && !POWER_IS_ON(p->power)) {
-		ret = p->model == PANEL_R3PROII ? r3proii_power_on(p) :
-						  r1_power_on(p);
+		if (p->asleep) {
+			r1_wake(p);
+			p->asleep = false;
+		} else {
+			ret = p->model == PANEL_R3PROII ? r3proii_power_on(p) :
+							  r1_power_on(p);
+		}
 		if (!ret)
 			backlight_enable(p->backlight);
 	} else if (!POWER_IS_ON(power) && POWER_IS_ON(p->power)) {
 		backlight_disable(p->backlight);
-		if (p->model == PANEL_R3PROII)
+		if (may_sleep) {
+			r1_sleep(p);
+			p->asleep = true;
+		} else if (p->model == PANEL_R3PROII) {
 			r3proii_power_off(p);
-		else
+		} else {
 			r1_power_off(p);
+		}
+	} else if (!POWER_IS_ON(power) && p->asleep && !may_sleep) {
+		/* asleep, and now a suspend or the shutdown: all the way down */
+		r1_power_off(p);
+		p->asleep = false;
 	}
 	if (!ret)
 		p->power = power;
 	mutex_unlock(&p->lock);
 	return ret;
+}
+
+/* The lcd_power node, the suspend and the shutdown: on, or powered down */
+static int hiby_panel_set_power(struct lcd_device *lcd, int power)
+{
+	return panel_power(lcd_get_data(lcd), power, false);
 }
 
 static int hiby_panel_get_power(struct lcd_device *lcd)
@@ -574,7 +654,7 @@ static void hiby_panel_blank(struct lcd_panel *panel, int blank_mode)
 	struct hiby_panel *p = container_of(panel, struct hiby_panel,
 					    lcd_panel);
 
-	hiby_panel_set_power(p->lcd, blank_mode);
+	panel_power(p, blank_mode, READ_ONCE(blank_sleep));
 }
 
 static struct lcd_panel_ops hiby_panel_ops = {
