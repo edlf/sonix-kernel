@@ -956,7 +956,9 @@ static int ingenicfb_do_suspend(struct ingenicfb_device *fbdev)
 static int ingenicfb_blank(int blank_mode, struct fb_info *info)
 {
 	struct ingenicfb_device *fbdev = info->par;
+	struct lcd_panel *panel = fbdev->panel;
 	bool off = blank_mode != FB_BLANK_UNBLANK;
+	int ret = 0;
 
 	/*
 	 * Only a change of state: the clocks are enabled once per unblank, and
@@ -964,10 +966,18 @@ static int ingenicfb_blank(int blank_mode, struct fb_info *info)
 	 * par->enabled). The fb notifiers still run, and the panel and the
 	 * backlight keep their own state.
 	 */
-	if (off == !!fbdev->dctrl.blank)
-		return 0;
+	if (off != !!fbdev->dctrl.blank)
+		ret = off ? ingenicfb_do_suspend(fbdev) : ingenicfb_do_resume(fbdev);
 
-	return off ? ingenicfb_do_suspend(fbdev) : ingenicfb_do_resume(fbdev);
+	/*
+	 * The panel's power from here, as soc_fb did: done before fb_blank
+	 * sends FB_EVENT_BLANK, at which the backlight comes on. Called on a
+	 * repeated blank too; the panel keeps its own state.
+	 */
+	if (!ret && panel && panel->ops && panel->ops->blank)
+		panel->ops->blank(panel, blank_mode);
+
+	return ret;
 }
 
 static int ingenicfb_open(struct fb_info *info, int user)

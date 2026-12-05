@@ -118,6 +118,14 @@ struct lcd_panel_ops {
 	void (*init)(void *panel);
 	void (*enable)(void *panel);
 	void (*disable)(void *panel);
+	/*
+	 * Optional: the panel's power, from inside the framebuffer's own
+	 * fb_blank (FB_BLANK_*), after the controller is started or stopped.
+	 * Unlike the lcd class notifier this runs before FB_EVENT_BLANK, so a
+	 * backlight never lights a panel that is still powering up -- the
+	 * order soc_fb gave the panel modules it called on 4.4.
+	 */
+	void (*blank)(void *panel, int blank_mode);
 };
 
 struct jzdsi_data {
