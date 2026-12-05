@@ -966,15 +966,22 @@ static int ingenicfb_blank(int blank_mode, struct fb_info *info)
 	 * par->enabled). The fb notifiers still run, and the panel and the
 	 * backlight keep their own state.
 	 */
-	if (off != !!fbdev->dctrl.blank)
-		ret = off ? ingenicfb_do_suspend(fbdev) : ingenicfb_do_resume(fbdev);
+	bool panel_hook = panel && panel->ops && panel->ops->blank;
 
 	/*
 	 * The panel's power from here, as soc_fb did: done before fb_blank
-	 * sends FB_EVENT_BLANK, at which the backlight comes on. Called on a
-	 * repeated blank too; the panel keeps its own state.
+	 * sends FB_EVENT_BLANK, at which the backlight comes on. The reverse
+	 * order going down: the panel (and the backlight it puts out) first,
+	 * the controller after it, so nothing lit sees the scan-out stop.
+	 * Called on a repeated blank too; the panel keeps its own state.
 	 */
-	if (!ret && panel && panel->ops && panel->ops->blank)
+	if (off && panel_hook)
+		panel->ops->blank(panel, blank_mode);
+
+	if (off != !!fbdev->dctrl.blank)
+		ret = off ? ingenicfb_do_suspend(fbdev) : ingenicfb_do_resume(fbdev);
+
+	if (!off && !ret && panel_hook)
 		panel->ops->blank(panel, blank_mode);
 
 	return ret;

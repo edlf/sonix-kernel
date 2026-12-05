@@ -233,6 +233,8 @@
 		pinctrl-names = "default", "sleep";
 		pinctrl-0 = <&hiby_lcd_pins>;
 		pinctrl-1 = <&hiby_lcd_pclk_off>;
+		/* put out by the panel before it powers down */
+		backlight = <&backlight>;
 		reset-gpios = <&gpa 31 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
 		spi-cs-gpios = <&gpa 30 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
 		spi-sck-gpios = <&gpa 0 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;

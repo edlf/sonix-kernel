@@ -22,6 +22,7 @@
  * without them the panel runs on whatever the boot loader left on.
  */
 
+#include <linux/backlight.h>
 #include <linux/delay.h>
 #include <linux/fb.h>
 #include <linux/gpio/consumer.h>
@@ -63,6 +64,7 @@ struct hiby_panel {
 	struct pinctrl_state *pins_default, *pins_sleep;
 
 	struct lcd_device *lcd;
+	struct backlight_device *backlight;	/* NULL: none in the DT */
 	struct lcd_panel lcd_panel;
 	struct mutex lock;
 	int power;			/* FB_BLANK_* */
@@ -493,6 +495,16 @@ static void r3proii_power_off(struct hiby_panel *p)
 
 #define POWER_IS_ON(pwr)	((pwr) <= FB_BLANK_NORMAL)
 
+/*
+ * The panel owns its backlight (the DT's "backlight" phandle), as panels do
+ * in mainline: out before the panel powers down, whoever asks for it -- the
+ * framebuffer's blank, a suspend, the shutdown -- so nothing lit shows the
+ * picture breaking up as the pixel clock stops and the supplies go; and on
+ * only once the panel is up. With that phandle pwm-backlight probes with
+ * its power property off unless the PWM was already running, and only
+ * backlight_enable() turns it on: the core's FB_EVENT_BLANK handler just
+ * toggles the blank bit. The level stays whatever was last written.
+ */
 static int hiby_panel_set_power(struct lcd_device *lcd, int power)
 {
 	struct hiby_panel *p = lcd_get_data(lcd);
@@ -502,7 +514,10 @@ static int hiby_panel_set_power(struct lcd_device *lcd, int power)
 	if (POWER_IS_ON(power) && !POWER_IS_ON(p->power)) {
 		ret = p->model == PANEL_R3PROII ? r3proii_power_on(p) :
 						  r1_power_on(p);
+		if (!ret)
+			backlight_enable(p->backlight);
 	} else if (!POWER_IS_ON(power) && POWER_IS_ON(p->power)) {
+		backlight_disable(p->backlight);
 		if (p->model == PANEL_R3PROII)
 			r3proii_power_off(p);
 		else
@@ -733,6 +748,10 @@ static int hiby_panel_probe(struct platform_device *pdev)
 		if (ret)
 			return ret;
 	}
+
+	p->backlight = devm_of_find_backlight(dev);
+	if (IS_ERR(p->backlight))
+		return dev_err_probe(dev, PTR_ERR(p->backlight), "backlight\n");
 
 	hiby_panel_fill(p);
 
