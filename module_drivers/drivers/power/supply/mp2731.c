@@ -15,7 +15,7 @@
 //                                       (the tcpm port of the fusb302)
 //   mps,input-current-limit-microamp    default 500000
 //   mps,charge-current-microamp         default 500000
-//   mps,battery-regulation-microvolt    default 4350000
+//   mps,battery-regulation-microvolt    default 4200000 (the chip's own)
 //   mps,termination-current-microamp    default 120000
 //   mps,precharge-current-microamp      default 120000
 //   mps,minimum-sys-microvolt           default 3500000
@@ -1111,7 +1111,7 @@ static void mp2731_read_settings(struct mp2731_device *mp)
 	} props[] = {
 		{ "mps,input-current-limit-microamp",	&mp->input_limit, 500000 },
 		{ "mps,charge-current-microamp",	&mp->charge_limit, 500000 },
-		{ "mps,battery-regulation-microvolt",	&mp->vbat_target, 4350000 },
+		{ "mps,battery-regulation-microvolt",	&mp->vbat_target, 4200000 },
 		{ "mps,termination-current-microamp",	&mp->iterm, 120000 },
 		{ "mps,precharge-current-microamp",	&mp->iprechg, 120000 },
 		{ "mps,minimum-sys-microvolt",		&mp->sysvmin, 3500000 },
