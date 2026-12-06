@@ -6,7 +6,8 @@
 # every driver was a HiBy module, configured by the parameters of its own
 # script. On 6.6 they are built into the kernel and configured by the device
 # tree (hiby_r1.dts), so only the radio is left: the R1 has a BCM or an AIC
-# chip, and r1_wireless_select.sh loads the modules of the one it has.
+# chip, and r1_wireless_select.sh loads the modules of the one it has. First,
+# charger_setup.sh applies the player's charge limit flag to the PMIC.
 #
 # Where each line of the 4.4 list went:
 #
@@ -40,4 +41,5 @@
 
 cd "$(dirname "$0")" || exit 1
 
+sh charger_setup.sh
 sh r1_wireless_select.sh

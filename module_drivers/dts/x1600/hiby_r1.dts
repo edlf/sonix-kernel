@@ -259,6 +259,18 @@
 		wifi-reg-on-gpios = <&gpb 3 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
 		hiby,sdio-host = <&msc0>;
 	};
+
+	/*
+	 * The cell: the chargers never charge it above
+	 * constant-charge-voltage-max-microvolt, and refuse a target above it
+	 * from user space (which may only set it lower, as low as 4.0 V).
+	 * hiby_*-battery-4v2.dts lowers it for a 4.20 V cell.
+	 */
+	battery: battery {
+		compatible = "simple-battery";
+		voltage-max-design-microvolt = <4400000>;
+		constant-charge-voltage-max-microvolt = <4400000>;
+	};
 };
 
 /* Bluetooth: TX, RX, CTS, RTS on PB07-PB10, as on the stock kernel */
@@ -328,12 +340,12 @@
 	clock-frequency = <400000>;
 
 	/* AXP2101 power management (axp2101.sh) */
-	pmic@34 {
+	pmic: pmic@34 {
 		compatible = "x-powers,axp2101";
 		reg = <0x34>;
 		/* IRQ on PB23: not used, the driver polls */
-		x-powers,charge-voltage-mv = <4400>;
-		x-powers,charge-term-current-ma = <100>;
+		monitored-battery = <&battery>;
+#include "hiby_axp2101_charger.dtsi"
 		/* as axp2101.sh: DCDC3 in PWM, DCDC4 by SoC (X1600E 1.2 V, EN/HN 1.8 V) */
 		x-powers,dcdc3-forced-pwm;
 		x-powers,dcdc4-by-soc-id;
@@ -404,12 +416,13 @@
 		};
 	};
 
-	fuel-gauge@62 {
+	gauge: fuel-gauge@62 {
 		compatible = "cellwise,cw2015";
 		reg = <0x62>;
 		/* polled every second, with the 4.4 driver's level corrections */
 		cellwise,monitor-interval-ms = <1000>;
 		hiby,soc-corrections;
+		monitored-battery = <&battery>;
 		/* the profile of cw2015.sh */
 		cellwise,battery-profile = /bits/ 8 <
 			0x18 0x0A 0x65 0x65 0x69 0x6A 0x6A 0x68

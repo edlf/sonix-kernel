@@ -15,7 +15,11 @@
 //                                       (the tcpm port of the fusb302)
 //   mps,input-current-limit-microamp    default 500000
 //   mps,charge-current-microamp         default 500000
-//   mps,battery-regulation-microvolt    default 4200000 (the chip's own)
+//   monitored-battery = <&battery>;     a simple-battery node: its
+//                                       constant-charge-voltage-max-microvolt
+//                                       is the most the battery is charged to
+//   mps,battery-regulation-microvolt    the same, without monitored-battery;
+//                                       default 4200000 (the chip's own)
 //   mps,termination-current-microamp    default 120000
 //   mps,precharge-current-microamp      default 120000
 //   mps,minimum-sys-microvolt           default 3500000
@@ -27,11 +31,41 @@
 //   usb-otg-vbus { ... };               the OTG boost, as a regulator for
 //                                       the fusb302's vbus-supply
 //
-// A worker steps the input and charge currents towards what the source can
-// give: the source supply's voltage and current limit once it gives both
-// (USB PD or Type-C current), otherwise, after 5 s, the limits above with
-// the chip's input current optimisation (AICO), 100 mA off both per second
-// while the input does not hold.
+// and the board's and the battery's, each left as the chip has it when
+// absent:
+//
+//   mps,ilim-pin-enable = <0|1>         EN_ILIM: the ILIM pin's resistor
+//                                       limits the input current as well
+//   mps,stat-pin-enable = <0|1>         STAT_EN: the STAT pin shows charging
+//   mps,usb-detection-enable = <0|1>    USB_DET_EN: the chip's own BC1.2
+//                                       detection sets the input limit
+//   mps,charge-ntc-enable = <0|1>       EN_CHG_NTC: the thermistor stops
+//   mps,otg-ntc-enable = <0|1>          EN_OTG_NTC  charging / the boost
+//   mps,ntc-thresholds-celsius = <COLD COOL WARM HOT>
+//                                       REG16h, the JEITA thresholds of a
+//                                       103AT thermistor: COLD 0 or 5, COOL
+//                                       0, 5, 10 or 15, WARM 40, 45, 50 or
+//                                       55, HOT 55 or 60
+//   mps,system-reset-software = <0|1>   SYSRST_SEL: the battery FET reset by
+//                                       software (1) or the DISC pin (0)
+//   mps,batfet-reset-off-ms             TDISC_H: 500, 2000, 4000 or 8000
+//   mps,disc-low-ms                     TDISC_L: 8000, 10000, 12000 or 16000
+//
+// Loading writes all of these, the watchdog off and the ADC running, at every
+// boot (nothing resets the chip: an earlier boot's settings are overwritten).
+// The battery regulation voltage is the exception: it is kept as the chip
+// holds it, lowered to the battery's maximum if above it. A worker steps the
+// input and charge currents towards what the source can give: the source
+// supply's voltage and current limit once it gives both (USB PD or Type-C
+// current), otherwise, after 5 s, the limits above with the chip's input
+// current optimisation (AICO), 100 mA off both per second while the input
+// does not hold.
+//
+// constant_charge_voltage, the battery regulation voltage, is writable from
+// 4000000 uV up to constant_charge_voltage_max, the battery's maximum (a
+// higher value is refused), in 10 mV steps. It starts as the chip holds it
+// (kept over a restart and power off, 4.20 V after a power loss);
+// /module_driver/charger_setup.sh sets it at boot from the player's flag.
 //
 // On the power supply, beyond the standard properties:
 //
@@ -76,7 +110,7 @@
 #define LIMIT_SETTLE_DROP	10		// percent; the most the settled level counts below the limit
 
 // The limit the driver starts with; also mp2731.charge_limit_percent= on the
-// command line.
+// kernel command line.
 static int charge_limit_percent = 100;
 module_param(charge_limit_percent, int, 0444);
 MODULE_PARM_DESC(charge_limit_percent, "battery level at which charging stops at boot");
@@ -282,7 +316,8 @@ struct mp2731_device {
 	// Settings, uA / uV / degrees C.
 	int input_limit;
 	int charge_limit;
-	int vbat_target;
+	int vbat_target;	// constant_charge_voltage
+	int vbat_max;		// the battery's maximum, from the device tree
 	int iterm;
 	int iprechg;
 	int sysvmin;
@@ -333,6 +368,16 @@ static int mp2731_field_write(struct mp2731_device *mp, enum mp2731_fields field
 	return regmap_field_write(mp->rmap_fields[field], val);
 }
 
+// A field written only when it holds another value.
+static int mp2731_update(struct mp2731_device *mp, enum mp2731_fields field, u8 val)
+{
+	int ret = mp2731_field_read(mp, field);
+
+	if (ret < 0)
+		return ret;
+	return ret == val ? 0 : mp2731_field_write(mp, field, val);
+}
+
 // CHG_CONFIG from the state: 3 boost, 1 charge, 0 neither. Under mp->lock.
 static int mp2731_write_chg_config(struct mp2731_device *mp)
 {
@@ -343,7 +388,7 @@ static int mp2731_write_chg_config(struct mp2731_device *mp)
 		val = 3;
 	else
 		val = mp->charge_enabled && !mp->limit_held ? 1 : 0;
-	return mp2731_field_write(mp, F_CHG_CONFIG, val);
+	return mp2731_update(mp, F_CHG_CONFIG, val);
 }
 
 static int mp2731_get_chip_state(struct mp2731_device *mp, struct mp2731_state *state)
@@ -472,11 +517,11 @@ static int mp2731_get_property(struct power_supply *psy, enum power_supply_prope
 		break;
 
 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
-		val->intval = mp->vbat_target;
+		val->intval = READ_ONCE(mp->vbat_target);
 		break;
 
 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX:
-		val->intval = mp2731_tables[TBL_VBATT_REG].max;
+		val->intval = mp->vbat_max;
 		break;
 
 	case POWER_SUPPLY_PROP_PRECHARGE_CURRENT:
@@ -526,14 +571,38 @@ static void mp2731_mark_changed(struct mp2731_device *mp)
 	mutex_unlock(&mp->lock);
 }
 
+// The battery regulation voltage: 4000000 uV up to the battery's maximum,
+// at the 10 mV step at or below it.
+static int mp2731_set_vbat_target(struct mp2731_device *mp, int uv)
+{
+	const int min = mp2731_tables[TBL_VBATT_REG].min, step = mp2731_tables[TBL_VBATT_REG].step;
+	int ret;
+
+	if (uv < 4000000 || uv > mp->vbat_max)
+		return -EINVAL;
+	uv = min + (uv - min) / step * step;
+	ret = mp2731_update(mp, F_VBATT_REG, mp2731_find_idx(uv, TBL_VBATT_REG));
+	if (ret < 0)
+		return ret;
+	if (uv != READ_ONCE(mp->vbat_target))
+		dev_info(mp->dev, "charging to %d uV\n", uv);
+	WRITE_ONCE(mp->vbat_target, uv);
+	return 0;
+}
+
+// The currents are the worker's to write.
 static int mp2731_set_property(struct power_supply *psy, enum power_supply_property psp,
 			       const union power_supply_propval *val)
 {
 	struct mp2731_device *mp = power_supply_get_drvdata(psy);
+	int ret = 0;
 
+	if (psp == POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE)
+		return mp2731_set_vbat_target(mp, val->intval);
 	if (val->intval <= 0)
 		return -EINVAL;
 
+	mutex_lock(&mp->lock);
 	switch (psp) {
 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
 		WRITE_ONCE(mp->charge_limit, val->intval);
@@ -542,16 +611,19 @@ static int mp2731_set_property(struct power_supply *psy, enum power_supply_prope
 		WRITE_ONCE(mp->input_limit, val->intval);
 		break;
 	default:
-		return -EINVAL;
+		ret = -EINVAL;
+		break;
 	}
-
-	mp2731_mark_changed(mp);
-	return 0;
+	if (ret >= 0)
+		mp->changed = true;
+	mutex_unlock(&mp->lock);
+	return ret;
 }
 
 static int mp2731_property_is_writeable(struct power_supply *psy, enum power_supply_property psp)
 {
 	return psp == POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT ||
+	       psp == POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE ||
 	       psp == POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT;
 }
 
@@ -1014,25 +1086,102 @@ static const struct regulator_desc mp2731_otg_desc = {
 	.n_voltages = 1,
 };
 
-static int mp2731_chip_reset(struct mp2731_device *mp)
+// One optional device tree value into a field: as is (TBL NULL, a 0 or 1), or
+// the index of the value in TBL. Absent, or not one of TBL, the field is left.
+static int mp2731_dt_field(struct mp2731_device *mp, const char *prop, u32 val,
+			   enum mp2731_fields field, const u32 *tbl, unsigned int n)
 {
-	int tries = 10;
-	int ret;
+	unsigned int i;
 
-	ret = mp2731_field_write(mp, F_REG_RST, 1);
-	if (ret < 0)
-		return ret;
-
-	do {
-		ret = mp2731_field_read(mp, F_REG_RST);
-		if (ret < 0)
-			return ret;
-		usleep_range(5, 10);
-	} while (ret == 1 && --tries);
-
-	return tries ? 0 : -ETIMEDOUT;
+	if (!tbl)
+		return mp2731_field_write(mp, field, !!val);
+	for (i = 0; i < n; i++)
+		if (tbl[i] == val)
+			return mp2731_field_write(mp, field, i);
+	dev_warn(mp->dev, "%s: %u is not a value the chip has\n", prop, val);
+	return 0;
 }
 
+static const u32 mp2731_cold_tbl[] = { 0, 5 };			// VTH_COLD
+static const u32 mp2731_cool_tbl[] = { 0, 5, 10, 15 };		// VTH_COOL
+static const u32 mp2731_warm_tbl[] = { 40, 45, 50, 55 };	// VTH_WARM
+static const u32 mp2731_hot_tbl[] = { 60, 55 };			// VTH_HOT
+static const u32 mp2731_tdisc_h_tbl[] = { 500, 2000, 4000, 8000 };
+static const u32 mp2731_tdisc_l_tbl[] = { 8000, 10000, 12000, 16000 };
+
+// The board's and the battery's settings (see the top).
+static int mp2731_dt_setup(struct mp2731_device *mp)
+{
+	const struct {
+		const char *prop;
+		enum mp2731_fields field;
+		const u32 *tbl;
+		unsigned int n;
+	} props[] = {
+		{ "mps,ilim-pin-enable",	F_EN_ILIM },
+		{ "mps,stat-pin-enable",	F_STAT_EN },
+		{ "mps,usb-detection-enable",	F_USB_DET_EN },
+		{ "mps,charge-ntc-enable",	F_EN_CHG_NTC },
+		{ "mps,otg-ntc-enable",		F_EN_OTG_NTC },
+		{ "mps,system-reset-software",	F_SYSRST_SEL },
+		{ "mps,batfet-reset-off-ms",	F_TDISC_H, mp2731_tdisc_h_tbl,
+						ARRAY_SIZE(mp2731_tdisc_h_tbl) },
+		{ "mps,disc-low-ms",		F_TDISC_L, mp2731_tdisc_l_tbl,
+						ARRAY_SIZE(mp2731_tdisc_l_tbl) },
+	};
+	const char *ntc = "mps,ntc-thresholds-celsius";
+	unsigned int i;
+	u32 val, t[4];
+	int ret;
+
+	for (i = 0; i < ARRAY_SIZE(props); i++) {
+		if (device_property_read_u32(mp->dev, props[i].prop, &val))
+			continue;
+		ret = mp2731_dt_field(mp, props[i].prop, val, props[i].field, props[i].tbl,
+				      props[i].n);
+		if (ret < 0)
+			return ret;
+	}
+
+	if (!device_property_read_u32_array(mp->dev, ntc, t, 4)) {
+		ret = mp2731_dt_field(mp, ntc, t[0], F_R16_0, mp2731_cold_tbl,
+				      ARRAY_SIZE(mp2731_cold_tbl));
+		if (ret >= 0)
+			ret = mp2731_dt_field(mp, ntc, t[1], F_R16_2_1, mp2731_cool_tbl,
+					      ARRAY_SIZE(mp2731_cool_tbl));
+		if (ret >= 0)
+			ret = mp2731_dt_field(mp, ntc, t[2], F_R16_4_3, mp2731_warm_tbl,
+					      ARRAY_SIZE(mp2731_warm_tbl));
+		if (ret >= 0)
+			ret = mp2731_dt_field(mp, ntc, t[3], F_R16_5, mp2731_hot_tbl,
+					      ARRAY_SIZE(mp2731_hot_tbl));
+		if (ret < 0)
+			return ret;
+	}
+	return 0;
+}
+
+// The battery regulation voltage as the chip holds it (user space's from
+// before the restart or power off, 4.20 V after a power loss), lowered to
+// the battery's maximum if above it; the maximum if below 4.00 V.
+static int mp2731_read_vbat_target(struct mp2731_device *mp)
+{
+	int ret, uv;
+
+	ret = mp2731_field_read(mp, F_VBATT_REG);
+	if (ret < 0)
+		return ret;
+	uv = mp2731_tables[TBL_VBATT_REG].min + ret * mp2731_tables[TBL_VBATT_REG].step;
+	if (uv > mp->vbat_max)
+		dev_info(mp->dev, "the chip charges to %d uV, above the battery's %d uV\n",
+			 uv, mp->vbat_max);
+	mp->vbat_target = uv < 4000000 ? mp->vbat_max : min(uv, mp->vbat_max);
+	dev_info(mp->dev, "charging to %d uV, at most %d uV\n", mp->vbat_target, mp->vbat_max);
+	return 0;
+}
+
+// Everything but the battery regulation voltage, at every boot, without a
+// reset; that one only when it changes.
 static int mp2731_hw_init(struct mp2731_device *mp)
 {
 	const struct {
@@ -1041,44 +1190,33 @@ static int mp2731_hw_init(struct mp2731_device *mp)
 	} init[] = {
 		{ F_IIN_LIM,	mp2731_find_idx(mp->input_limit, TBL_IILIM) },
 		{ F_ICC,	mp2731_find_idx(mp->charge_limit, TBL_ICC) },
-		{ F_VBATT_REG,	mp2731_find_idx(mp->vbat_target, TBL_VBATT_REG) },
 		{ F_ITERM,	mp2731_find_idx(mp->iterm, TBL_ITERM) },
 		{ F_IPRE,	mp2731_find_idx(mp->iprechg, TBL_IPRECHG) },
 		{ F_VSYS_MIN,	mp2731_find_idx(mp->sysvmin, TBL_SYSVMIN) },
 		{ F_VIN_MIN,	mp2731_find_idx(mp->vinmin, TBL_VINMIN) },
-		{ F_EN_ILIM,	0 },
 		{ F_VIN_DSCHG,	mp2731_find_idx(mp->otg_voltage, TBL_OTGV) },
 		{ F_IIN_DSCHG,	mp2731_find_idx(mp->otg_current, TBL_OTGI) },
 		{ F_TJ_REG,	mp2731_find_idx(mp->treg, TBL_TREG) },
 		{ F_ADC_RATE,	1 },	// the ADC converts continuously once started
-		{ F_STAT_EN,	0 },
-		{ F_R15_6,	0 },
-		{ F_R15_5,	0 },
-		{ F_R16_5,	1 },
-		{ F_R16_4_3,	1 },
-		{ F_R16_2_1,	1 },
-		{ F_R16_0,	0 },
-		{ F_USB_DET_EN,	0 },
-		{ F_EN_OTG_NTC,	1 },
-		{ F_EN_CHG_NTC,	1 },
+		{ F_R15_6,	0 },	// no interrupt in input voltage regulation
+		{ F_R15_5,	0 },	// nor in input current regulation
 		{ F_CHG_CONFIG,	1 },
 		{ F_AICO_EN,	1 },
-		{ F_SYSRST_SEL,	1 },
-		{ F_TDISC_H,	0 },
-		{ F_TDISC_L,	0 },
 	};
-	struct mp2731_state state;
 	unsigned int i;
 	int ret;
 
-	// A reset that fails leaves the registers as they are: the writes
-	// below set every one that matters.
-	ret = mp2731_chip_reset(mp);
-	if (ret < 0)
-		dev_warn(mp->dev, "reset failed: %d\n", ret);
-
+	// The watchdog off first: when it runs out it puts most registers
+	// back to their defaults.
 	mp2731_field_write(mp, F_WD_TR, 1);
-	ret = mp2731_field_write(mp, F_WATCHDOG, 0);	// the watchdog off
+	ret = mp2731_field_write(mp, F_WATCHDOG, 0);
+	if (ret < 0)
+		return ret;
+
+	ret = mp2731_read_vbat_target(mp);
+	if (ret < 0)
+		return ret;
+	ret = mp2731_update(mp, F_VBATT_REG, mp2731_find_idx(mp->vbat_target, TBL_VBATT_REG));
 	if (ret < 0)
 		return ret;
 
@@ -1087,19 +1225,15 @@ static int mp2731_hw_init(struct mp2731_device *mp)
 		if (ret < 0)
 			return ret;
 	}
+	ret = mp2731_dt_setup(mp);
+	if (ret < 0)
+		return ret;
 
 	// The 4.4 driver never set ADC_START here: it left the ADC to the
 	// chip's own start. Started, as resume does.
 	mp2731_field_write(mp, F_ADC_START, 1);
 
-	ret = mp2731_get_chip_state(mp, &state);
-	if (ret < 0)
-		return ret;
-
-	mutex_lock(&mp->lock);
-	mp->state = state;
-	mutex_unlock(&mp->lock);
-	return 0;
+	return mp2731_get_chip_state(mp, &mp->state);
 }
 
 static void mp2731_read_settings(struct mp2731_device *mp)
@@ -1121,12 +1255,24 @@ static void mp2731_read_settings(struct mp2731_device *mp)
 		{ "mps,thermal-regulation-celsius",	&mp->treg, 120 },
 		{ "mps,input-suspend-current-microamp",	&mp->input_suspend_current, 100000 },
 	};
+	struct device_node *bat;
 	unsigned int i;
 	u32 val;
 
 	for (i = 0; i < ARRAY_SIZE(props); i++)
 		*props[i].value = device_property_read_u32(mp->dev, props[i].name, &val) ?
 				  props[i].def : val;
+
+	// The battery's maximum: monitored-battery's
+	// constant-charge-voltage-max-microvolt, or the regulation voltage
+	// above. The target starts there, until mp2731_hw_init() reads the
+	// chip.
+	bat = of_parse_phandle(mp->dev->of_node, "monitored-battery", 0);
+	if (bat && !of_property_read_u32(bat, "constant-charge-voltage-max-microvolt", &val))
+		mp->vbat_target = val;
+	of_node_put(bat);
+	mp->vbat_target = clamp(mp->vbat_target, 4000000, (int)mp2731_tables[TBL_VBATT_REG].max);
+	mp->vbat_max = mp->vbat_target;
 }
 
 // The charge enable bit as user space left it, without the limit's hold and

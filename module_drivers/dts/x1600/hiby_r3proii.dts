@@ -258,6 +258,18 @@
 		wifi-reg-on-gpios = <&gpf 2 GPIO_ACTIVE_HIGH>;
 		hiby,sdio-host = <&msc0>;
 	};
+
+	/*
+	 * The cell: the chargers never charge it above
+	 * constant-charge-voltage-max-microvolt, and refuse a target above it
+	 * from user space (which may only set it lower, as low as 4.0 V).
+	 * hiby_*-battery-4v2.dts lowers it for a 4.20 V cell.
+	 */
+	battery: battery {
+		compatible = "simple-battery";
+		voltage-max-design-microvolt = <4400000>;
+		constant-charge-voltage-max-microvolt = <4400000>;
+	};
 };
 
 &pinctrl {
@@ -361,12 +373,12 @@
 	clock-frequency = <400000>;
 
 	/* AXP2101 power management (axp2101.sh) */
-	pmic@34 {
+	pmic: pmic@34 {
 		compatible = "x-powers,axp2101";
 		reg = <0x34>;
 		/* IRQ on PB23: not used, the driver polls */
-		x-powers,charge-voltage-mv = <4400>;
-		x-powers,charge-term-current-ma = <100>;
+		monitored-battery = <&battery>;
+#include "hiby_axp2101_charger.dtsi"
 
 		/*
 		 * The main rails at the voltages axp2101.sh gave them, always on.
@@ -512,21 +524,15 @@
 	 * held high as on the stock system; the boost itself is switched by
 	 * the driver (CHG_CONFIG), as the fusb302's VBUS.
 	 */
-	charger@4b {
+	charger: charger@4b {
 		compatible = "mps,mp2731";
 		reg = <0x4b>;
 		interrupt-parent = <&gpc>;
 		interrupts = <1 IRQ_TYPE_EDGE_FALLING INGENIC_GPIO_NOBIAS>;
 		otg-gpios = <&gpf 10 GPIO_ACTIVE_HIGH>;
 		hiby,source-supply = <&typec>;
-		mps,input-current-limit-microamp = <2000000>;
-		mps,charge-current-microamp = <3000000>;
-		mps,minimum-sys-microvolt = <3500000>;
-		mps,input-regulation-microvolt = <4500000>;
-		mps,battery-regulation-microvolt = <4400000>;
-		mps,termination-current-microamp = <120000>;
-		mps,precharge-current-microamp = <120000>;
-		mps,otg-current-limit-microamp = <1000000>;
+		monitored-battery = <&battery>;
+#include "hiby_mp2731_charger.dtsi"
 
 		otg_vbus: usb-otg-vbus {
 			regulator-name = "otg-vbus";
@@ -535,12 +541,13 @@
 		};
 	};
 
-	fuel-gauge@62 {
+	gauge: fuel-gauge@62 {
 		compatible = "cellwise,cw2015";
 		reg = <0x62>;
 		/* polled every second, with the 4.4 driver's level corrections */
 		cellwise,monitor-interval-ms = <1000>;
 		hiby,soc-corrections;
+		monitored-battery = <&battery>;
 		/* the profile of cw2015.sh */
 		cellwise,battery-profile = /bits/ 8 <
 			0x18 0x0A 0x6D 0x6E 0x6E 0x6B 0x69 0x64

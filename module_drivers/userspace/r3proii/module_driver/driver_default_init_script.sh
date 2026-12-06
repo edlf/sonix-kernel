@@ -8,7 +8,8 @@
 # script. On 6.6 they are all built into the kernel and configured by the
 # device tree (hiby_r3proii.dts), the radio's power included, so there is
 # nothing left to load at boot: brcmfmac, the only module, is loaded by
-# wlbt-wifi when Wi-Fi goes on. The script stays for S11 to find.
+# wlbt-wifi when Wi-Fi goes on. charger_setup.sh applies the player's charge
+# limit flag to the chargers.
 #
 # Where each line of the 4.4 list went:
 #
@@ -47,4 +48,6 @@
 #                              buffer: the sonix player uses neither
 #   sau.sh                     HiBy's check for a HiBy kernel: not for this one
 
-exit 0
+cd "$(dirname "$0")" || exit 1
+
+sh charger_setup.sh

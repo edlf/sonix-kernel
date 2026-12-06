@@ -1,8 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0
 dtb-$(CONFIG_DT_HALLEY6_V20)		+= x1600/halley6_v20.dtb
 dtb-$(CONFIG_DT_PANDA_V10)	        += x1600/panda_v10.dtb
+ifdef CONFIG_DT_HIBY_BATTERY_4V2
+dtb-$(CONFIG_DT_HIBY_R1)		+= x1600/hiby_r1-battery-4v2.dtb
+dtb-$(CONFIG_DT_HIBY_R3PROII)		+= x1600/hiby_r3proii-battery-4v2.dtb
+else
 dtb-$(CONFIG_DT_HIBY_R1)		+= x1600/hiby_r1.dtb
 dtb-$(CONFIG_DT_HIBY_R3PROII)		+= x1600/hiby_r3proii.dtb
+endif
 dtb-$(CONFIG_DT_GEWU_V10)		+= m300/gewu_v10.dtb
 dtb-$(CONFIG_DT_GEWU_V12)		+= m300/gewu_v12.dtb
 dtb-$(CONFIG_DT_HALLEY5_V30)		+= x2000/halley5_v30.dtb

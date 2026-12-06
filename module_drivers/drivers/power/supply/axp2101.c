@@ -13,9 +13,46 @@
 //        standard regulator nodes; a rail without a node is left as the
 //        boot loader set it (the core has no constraints to change it with)
 //
-//   x-powers,charge-voltage-mv     end of charge voltage (4000 to 4400)
-//   x-powers,charge-term-current-ma
-//                                  charge termination current (default 100)
+//   monitored-battery = <&battery>  a simple-battery node: its
+//                                  constant-charge-voltage-max-microvolt
+//                                  is the most the battery is charged to
+//                                  (4000 to 4400 mV)
+//   x-powers,charge-voltage-mv     the same, without monitored-battery
+//                                  (default 4200)
+//
+// The charger's and the gauge's setup, each optional, written at every load
+// (a power loss resets them to the PMIC's own defaults):
+//
+//   x-powers,input-current-limit-ma    REG16h: 100, 500, 900, 1000, 1500 or
+//                                      2000 (the step at or below)
+//   x-powers,precharge-current-ma      REG61h: 0 to 200, 25 mA steps
+//   x-powers,charge-term-current-ma    REG63h: 0 to 200, 25 mA steps,
+//                                      termination on
+//   x-powers,low-battery-warning-percent = <W2 W1>
+//                                      REG1Ah: warning level 2, 5 to 20 %
+//                                      (bits 7..4, the capacity level's
+//                                      "low"), and level 1, 0 to 15 %
+//   x-powers,battery-detection         REG68h bit 0: 1 on, 0 off
+//   x-powers,batfet-in-poweroff        REG12h bit 3: 1 keeps the battery FET
+//                                      on while off on the battery alone
+//   x-powers,ts-pin-control            REG50h bits 4..0, as is: bit 4 the TS
+//                                      pin not a thermistor, bits 3..2 its
+//                                      current source (3 always on), bits
+//                                      1..0 the current (2 = 50 uA)
+//   x-powers,ts-charge-limits-mv = <COLD HOT>
+//                                      REG54h / REG55h: the TS voltages that
+//                                      stop charging, cold (32 mV steps) and
+//                                      hot (2 mV steps)
+//   x-powers,chgled-control            REG69h bits 2..0, as is: bits 2..1
+//                                      the function, bit 0 the pin on
+//   x-powers,battery-model = [...]
+//                                      the gauge's battery model, loaded only
+//                                      when the gauge runs its ROM one
+//                                      (REGA2h bit 4 clear: after a power
+//                                      loss), as it stops charging for 1 s
+//
+// The charge current is not among them: /module_driver/charger_setup.sh sets
+// it at boot through usb's constant_charge_current_max.
 //   x-powers,dcdc3-forced-pwm      DCDC3 in PWM mode while the system runs
 //   x-powers,dcdc4-by-soc-id       DCDC4 set from the SoC ID in the efuse:
 //                                  1.8 V on an X1600EN or HN, 1.2 V on an
@@ -28,6 +65,23 @@
 // "charger" file (0 sets the charge current to 0 mA).
 //
 // The interrupt is not used: the state is polled every 500 ms, as on 4.4.
+//
+// The end of charge voltage is axp_battery's constant_charge_voltage,
+// writable from 4000000 uV up to constant_charge_voltage_max, the battery's
+// maximum (a higher value is refused); a value between the charger's steps
+// (4.00, 4.10, 4.20, 4.35, 4.40 V) takes the step below. It starts as the
+// PMIC holds it (kept over a restart and power off, 4.20 V after a power
+// loss), brought down to the maximum if above it.
+// Below the maximum, the charger is held off while the battery is at or
+// above the target and not being charged, until it is 100 mV below (see
+// axp_hold_check()); the battery's charge_held file says so.
+//
+// Loading writes the board's power setup (the power key, PWROK, VOFF, DCDC4
+// from the SoC ID, DCDC3 in PWM), and of the charger and the gauge the
+// device tree's setup above: the rest is read
+// as the PMIC has it, and written only when asked (the power supplies'
+// writable properties, the regulators' consumers) and by the hold. Nothing
+// is written at shutdown.
 
 #include <linux/clk.h>
 #include <linux/delay.h>
@@ -56,7 +110,7 @@
 #define AXP_IIN_LIM		0x16	// input current limit, bits 2..0
 #define AXP_GAUGE_RESET		0x17	// bit 2 resets the fuel gauge
 #define AXP_MODULE_EN		0x18	// bit 1 charges the battery
-#define AXP_LOW_WARN		0x1a	// battery low warning levels: 7..4 level 1 (5 + N %), 3..0 level 2
+#define AXP_LOW_WARN		0x1a	// battery low warning levels: 7..4 level 2 (5 + N %), 3..0 level 1 (N %)
 #define AXP_PWROFF_EN		0x22	// bit 2 powers off at die over-temperature
 #define AXP_VOFF		0x24	// power off voltage, 2.6 V + N * 0.1 V
 #define AXP_PWROK_SEQ		0x25	// bits 1..0 PWROK delay
@@ -111,9 +165,8 @@
 #define AXP_ICC_MAX_MA		1000	// REG62h 16; 17 to 31 are reserved
 #define AXP_IIN_MAX_SEL		5	// 2000 mA; 6 and 7 are reserved
 
-// What the stock axp2101.sh and the 4.4 module set.
+// Until the PMIC is read; the stock axp2101.sh and the 4.4 module set these.
 #define CHARGE_CURRENT_MA	780
-#define SHUTDOWN_CURRENT_MA	780
 #define INPUT_LIMIT_MA		500
 #define PWRON_TIME_MS		1000
 
@@ -126,18 +179,9 @@
 #define AC_VOLTAGE_NOW		4600
 #define AC_CURRENT_NOW		1200
 #define USB_VOLTAGE_NOW		4400
-#define LOW_WARN1		15	// percent
-#define LOW_WARN2		0
 
 #define POLL_MS			500
 #define PLUG_SETTLE		10	// polls on VBUS before the charge current is set (5 s)
-
-// The battery check: what the work does on its next run.
-enum {
-	CHECK_START,		// requeue
-	CHECK_ENABLE,		// reset the gauge, enable charging
-	CHECK_RUN,		// follow the battery
-};
 
 // --- the SoC ID --------------------------------------------------------------
 
@@ -145,6 +189,13 @@ static unsigned int detected_soc_id;
 static bool detected_soc_id_valid;
 module_param(detected_soc_id, uint, 0444);
 module_param(detected_soc_id_valid, bool, 0444);
+
+// The charger held off at the end of charge voltage is on again this far
+// below it. The hold is looked at every HOLD_CHECK_POLLS polls (5 s), and at
+// once when the cable comes or goes: the battery only reaches the target
+// with the cable in, and only drops 100 mV in minutes.
+#define HOLD_RESUME_DROP_MV	100
+#define HOLD_CHECK_POLLS	10
 
 // The SoC ID in the efuse, as the vendor module reads it: 3 bytes from byte
 // 0x2b, the ID in the low 16 bits of the first data word.
@@ -372,11 +423,15 @@ struct axp2101 {
 	bool chip_b;			// REG03h 0x4a: battery presence from REG00h
 
 	int charge_current;		// mA, constant_charge_current_max
+	bool charge_current_set;	// set from user space: put back on each plug
 	int input_limit;		// mA, charge_control_limit_max
 	bool charge_blocked;		// charge_control_limit_max = 100
 	bool charging_off;		// "charger" = 0
 	bool dcdc3_pwm;
-	unsigned int cv_sel;		// REG64h, x-powers,charge-voltage-mv
+	bool chgled_on;			// the device tree's REG69h bit 0
+	unsigned int cv_sel;		// REG64h, constant_charge_voltage
+	unsigned int cv_max_sel;	// the battery's maximum, from the device tree
+	int vmax_design;		// uV, the battery's voltage-max-design-microvolt
 
 	u16 vbat;			// mV, the last voltage in range
 	u8 soc;				// percent
@@ -390,7 +445,6 @@ struct axp2101 {
 	struct power_supply *usb;
 
 	struct delayed_work work;
-	int check;			// CHECK_*
 	int present;			// a battery is there
 	int full;			// charging done for more than a second
 	ktime_t full_last;
@@ -398,18 +452,12 @@ struct axp2101 {
 	ktime_t present_changed;
 	bool vbat_ok[3];
 	unsigned int vbat_index;
+	bool held;			// the charger off: the battery at its target
+	bool held_unknown;		// held at probe without a battery voltage
+	unsigned int hold_polls;	// polls since the hold was looked at
+	u8 hold_usb_online;		// usb_online then
 };
 
-static const u8 axp2101_model[128] = {
-	0x01, 0xf5, 0x00, 0x00, 0xfb, 0x00, 0x00, 0xfb, 0x00, 0x1e, 0x32, 0x01, 0x14, 0x04, 0xd8, 0x04,
-	0x74, 0xfd, 0x58, 0x0b, 0xb3, 0x10, 0x3f, 0xfb, 0xc8, 0x00, 0xbe, 0x03, 0x4e, 0x06, 0x3f, 0x06,
-	0x02, 0x0a, 0xd3, 0x0f, 0x74, 0x0f, 0x31, 0x09, 0xe5, 0x0e, 0xb9, 0x0e, 0xc0, 0x04, 0xbe, 0x04,
-	0xbb, 0x09, 0xb4, 0x0e, 0xa0, 0x0e, 0x92, 0x09, 0x79, 0x0e, 0x4c, 0x0e, 0x27, 0x03, 0xfc, 0x03,
-	0xd5, 0x08, 0xbc, 0x0d, 0x9c, 0x0d, 0x55, 0x06, 0xb8, 0x2e, 0x24, 0x2e, 0x2e, 0x24, 0x2e, 0x24,
-	0xc5, 0x98, 0x7e, 0x66, 0x4e, 0x44, 0x38, 0x1a, 0x12, 0x0a, 0xf6, 0x00, 0x00, 0xf6, 0x00, 0xf6,
-	0x00, 0xfb, 0x00, 0x00, 0xfb, 0x00, 0x00, 0xfb, 0x00, 0x00, 0xf6, 0x00, 0x00, 0xf6, 0x00, 0xf6,
-	0x00, 0xfb, 0x00, 0x00, 0xfb, 0x00, 0x00, 0xfb, 0x00, 0x00, 0xf6, 0x00, 0x00, 0xf6, 0x00, 0xf6,
-};
 
 // The TS pin as a resistance, ohm, to tenths of a degree Celsius.
 static const struct {
@@ -439,11 +487,6 @@ static int axp_read(struct axp2101 *axp, u8 reg, u8 *buf, u8 len)
 	return 0;
 }
 
-static int axp_write(struct axp2101 *axp, u8 reg, u8 val)
-{
-	return regmap_write(axp->regmap, reg, val);
-}
-
 // REG62h: 25 mA steps up to 200 mA, then 100 mA steps.
 static void axp_set_charge_current(struct axp2101 *axp, int ma)
 {
@@ -465,6 +508,9 @@ static void axp_set_input_current_limit(struct axp2101 *axp, unsigned int ma)
 	regmap_update_bits(axp->regmap, AXP_IIN_LIM, 0x07, min_t(unsigned int, sel, AXP_IIN_MAX_SEL));
 }
 
+// REG64h's steps, mV; 0, 6 and 7 are not used.
+static const unsigned int axp_cv_mv[] = { 0, 4000, 4100, 4200, 4350, 4400 };
+
 // REG64h for an end of charge voltage in mV: the step at or below it, 4.10
 // to 4.40 V, and 4.00 V below 4100 mV. From 4600 mV up it is 4.20 V.
 static unsigned int axp_cv_sel(struct device *dev, unsigned int mv)
@@ -483,12 +529,136 @@ static unsigned int axp_cv_sel(struct device *dev, unsigned int mv)
 	return 3;
 }
 
-// Writes the battery charge enable bit from charge_blocked. Called with
-// axp->lock held.
+// Writes the battery charge enable bit from charge_blocked and the hold at
+// the end of charge voltage. Called with axp->lock held.
 static int axp_charge_enable_write(struct axp2101 *axp)
 {
 	return regmap_update_bits(axp->regmap, AXP_MODULE_EN, MODULE_EN_CHARGE,
-				  axp->charge_blocked ? 0 : MODULE_EN_CHARGE);
+				  axp->charge_blocked || axp->held ? 0 : MODULE_EN_CHARGE);
+}
+
+// The battery voltage in mV, or -1.
+static int axp_vbat_mv(struct axp2101 *axp)
+{
+	u8 buf[2];
+
+	if (axp_read(axp, AXP_VBAT_H, buf, 2) < 0)
+		return -1;
+	return ((buf[0] & 0x3f) << 8) | buf[1];
+}
+
+// The battery voltage channel (REG30h bit 0) on, which the hold reads: true
+// when it already was, so REG34h/35h hold a fresh value; false when it has
+// just been turned on (the next reading is fresh).
+static bool axp_vbat_on(struct axp2101 *axp)
+{
+	unsigned int adc;
+
+	if (regmap_read(axp->regmap, AXP_ADC_EN, &adc))
+		return false;
+	if (adc & BIT(0))
+		return true;
+	regmap_update_bits(axp->regmap, AXP_ADC_EN, BIT(0), BIT(0));
+	return false;
+}
+
+// True in the charging states of REG01h: precharge, constant current and
+// constant voltage.
+static bool axp_charging(u8 status)
+{
+	return (status & 0x07) >= 1 && (status & 0x07) <= 3;
+}
+
+// The hold at the end of charge voltage, every poll. The charger on with its
+// target below the battery makes the PMIC cut the power when VBUS comes (a
+// reset on plugging USB in), so with the battery at or above the target and
+// not being charged (charging done, or a battery charged higher before the
+// target went down) the charger is off, and on again 100 mV below, where the
+// target is above the battery. While it charges (precharge, constant current
+// or voltage) the battery reads the target from the start of the constant
+// voltage phase: no hold then, or the charge would end short of it. Only
+// this driver writes the target and the enable bit.
+static void axp_hold_check(struct axp2101 *axp)
+{
+	unsigned int target;
+	u8 status;
+	bool charging;
+	int mv;
+
+	// Charging to the maximum, the target is never below the battery.
+	if (READ_ONCE(axp->cv_sel) >= axp->cv_max_sel && !READ_ONCE(axp->held))
+		return;
+	if (!axp->held_unknown && axp->usb_online == axp->hold_usb_online &&
+	    ++axp->hold_polls < HOLD_CHECK_POLLS)
+		return;
+	axp->hold_polls = 0;
+	axp->hold_usb_online = axp->usb_online;
+
+	if (!axp_vbat_on(axp)) {
+		// A reading next time.
+		axp->held_unknown = axp->held;
+		return;
+	}
+	mv = axp_vbat_mv(axp);
+	if (mv < 0 || axp_read(axp, AXP_STATUS2, &status, 1) < 0)
+		return;
+	charging = axp_charging(status);
+
+	mutex_lock(&axp->lock);
+	target = axp_cv_mv[axp->cv_sel];
+	if (axp->held_unknown) {
+		// Held at probe for want of a reading: decided on this one.
+		axp->held_unknown = false;
+		if (mv < target) {
+			axp->held = false;
+			axp_charge_enable_write(axp);
+		} else {
+			dev_info(axp->dev, "battery at %d mV: charger off at the %u mV target\n",
+				 mv, target);
+		}
+	} else if (!axp->held && !charging && mv >= target) {
+		axp->held = true;
+		dev_info(axp->dev, "battery at %d mV: charger off at the %u mV target\n", mv,
+			 target);
+	} else if (axp->held && mv < target - HOLD_RESUME_DROP_MV) {
+		// The target first, then the charger on.
+		regmap_update_bits(axp->regmap, AXP_CV, 0x07, axp->cv_sel);
+		axp->held = false;
+		axp_charge_enable_write(axp);
+		dev_info(axp->dev, "battery at %d mV: charging to %u mV\n", mv, target);
+	}
+	mutex_unlock(&axp->lock);
+}
+
+// A new end of charge voltage, constant_charge_voltage: from 4000000 uV up
+// to the battery's maximum, at the step at or below it. Going down to or
+// below the battery, the charger goes off before the target does; going up,
+// a held charger comes on at the next check, once the battery is 100 mV
+// below the new target.
+static int axp_set_charge_voltage(struct axp2101 *axp, int uv)
+{
+	unsigned int sel;
+	int mv;
+
+	if (uv < 4000000 || uv > (int)axp_cv_mv[axp->cv_max_sel] * 1000)
+		return -EINVAL;
+	sel = axp_cv_sel(axp->dev, uv / 1000);
+	if (sel == READ_ONCE(axp->cv_sel))
+		return 0;
+	// Without the battery voltage channel on before, no reading to trust.
+	mv = sel < axp->cv_sel && axp_vbat_on(axp) ? axp_vbat_mv(axp) : -1;
+
+	mutex_lock(&axp->lock);
+	if (sel < axp->cv_sel && (mv < 0 || mv >= (int)axp_cv_mv[sel])) {
+		axp->held = true;
+		axp->held_unknown = mv < 0;
+		axp_charge_enable_write(axp);
+	}
+	dev_info(axp->dev, "charging to %u mV\n", axp_cv_mv[sel]);
+	WRITE_ONCE(axp->cv_sel, sel);
+	regmap_update_bits(axp->regmap, AXP_CV, 0x07, sel);
+	mutex_unlock(&axp->lock);
+	return 0;
 }
 
 static int axp_reset_gauge(struct axp2101 *axp)
@@ -501,16 +671,15 @@ static int axp_reset_gauge(struct axp2101 *axp)
 	return regmap_update_bits(axp->regmap, AXP_GAUGE_RESET, BIT(2), 0);
 }
 
-// Sets the TS pin up as the battery temperature input (REG50h 0x0e), reads
-// the gauge's state, and turns CHGLED off.
-static int axp_reg_update(struct axp2101 *axp)
+// The chip as it is, read only: the battery voltage, the gauge's level and
+// warning level, and whether the gauge has its battery model (loaded by an
+// earlier kernel; it stays while the battery is connected).
+static int axp_read_chip(struct axp2101 *axp)
 {
+	unsigned int val;
 	u8 buf[2];
 	int ret;
 
-	ret = axp_write(axp, AXP_TS_CTRL, 0x0e);
-	if (ret < 0)
-		return ret;
 	ret = axp_read(axp, AXP_VBAT_H, buf, 2);
 	if (ret < 0)
 		return ret;
@@ -523,110 +692,12 @@ static int axp_reg_update(struct axp2101 *axp)
 	if (ret < 0)
 		return ret;
 	axp->warn_level = buf[0] >> 4;
-
-	return regmap_update_bits(axp->regmap, AXP_CHGLED, BIT(0), 0);
-}
-
-// Opens the gauge's model memory (GAUGE_CFG bit 0 low then high).
-static int axp_brom_open(struct axp2101 *axp)
-{
-	int ret;
-
-	ret = regmap_update_bits(axp->regmap, AXP_GAUGE_CFG, GAUGE_CFG_BROM, 0);
-	if (ret < 0)
-		return ret;
-	return regmap_update_bits(axp->regmap, AXP_GAUGE_CFG, GAUGE_CFG_BROM, GAUGE_CFG_BROM);
-}
-
-// Loads the battery model into the gauge, with charging off; the battery
-// check turns it on again.
-static int axp_model_update(struct axp2101 *axp)
-{
-	unsigned int i;
-	int ret;
-
-	mutex_lock(&axp->lock);
-	ret = regmap_update_bits(axp->regmap, AXP_MODULE_EN, MODULE_EN_CHARGE, 0);
-	mutex_unlock(&axp->lock);
-	if (ret < 0)
-		goto err;
-	msleep(1000);
-
-	ret = axp_reset_gauge(axp);
-	if (ret < 0)
-		goto err;
-
-	ret = axp_brom_open(axp);
-	if (ret < 0)
-		goto err;
-	for (i = 0; i < ARRAY_SIZE(axp2101_model); i++) {
-		ret = axp_write(axp, AXP_BROM, axp2101_model[i]);
-		if (ret < 0)
-			goto err;
-	}
-
-	// Reopened, as the vendor sequence does, then run from SRAM.
-	ret = axp_brom_open(axp);
-	if (ret < 0)
-		goto err;
-	ret = regmap_update_bits(axp->regmap, AXP_GAUGE_CFG, GAUGE_CFG_BROM | GAUGE_CFG_SRAM,
-				 GAUGE_CFG_SRAM);
-	if (ret < 0)
-		goto err;
-
-	ret = axp_reset_gauge(axp);
-	if (ret >= 0)
-		return 0;
-
-err:
-	regmap_update_bits(axp->regmap, AXP_GAUGE_CFG, GAUGE_CFG_BROM, 0);
-	axp_reset_gauge(axp);
-	return ret;
-}
-
-// Sets the gauge and the ADC up; loads the battery model when the gauge does
-// not run one.
-static int axp_init_chip(struct axp2101 *axp)
-{
-	unsigned int val;
-	int ret;
-
-	ret = axp_reg_update(axp);
-	if (ret < 0)
-		return ret;
-
 	ret = regmap_read(axp->regmap, AXP_GAUGE_CFG, &val);
-	if (ret >= 0 && (val & GAUGE_CFG_SRAM)) {
-		axp->gauge_ok = 1;
-	} else {
-		regmap_update_bits(axp->regmap, AXP_GAUGE_CFG, GAUGE_CFG_BROM, 0);
-		axp_reset_gauge(axp);
-		axp->check = CHECK_START;
-		ret = axp_model_update(axp);
-		if (ret < 0)
-			return ret;
-	}
-
-	ret = axp_reg_update(axp);
 	if (ret < 0)
 		return ret;
-
-	ret = axp_write(axp, AXP_ADC_EN, 0x02);
-	if (ret >= 0)
-		ret = axp_write(axp, AXP_ADC_EN + 1, 0x08);
-	if (ret >= 0)
-		ret = axp_write(axp, AXP_TS_H, 0);
-	if (ret >= 0)
-		ret = axp_write(axp, AXP_BAT_DET, 0x04);
-	if (ret >= 0)
-		ret = axp_write(axp, AXP_TS_VLTF_CHG, 0x2c);
-	if (ret >= 0)
-		ret = axp_write(axp, AXP_TS_VHTF_CHG, 0x66);
-	if (ret >= 0)
-		ret = axp_write(axp, AXP_BATFET_CTRL, 0);
-	return ret;
+	axp->gauge_ok = !!(val & GAUGE_CFG_SRAM);
+	return 0;
 }
-
 // The median of three readings of a 2-byte value; HI_MASK is applied to the
 // first byte.
 static int axp_read_median(struct axp2101 *axp, u8 reg, u8 hi_mask, u16 *out)
@@ -675,6 +746,8 @@ static enum power_supply_property axp2101_bat_props[] = {
 	POWER_SUPPLY_PROP_TECHNOLOGY,
 	POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN,
 	POWER_SUPPLY_PROP_VOLTAGE_MIN_DESIGN,
+	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
+	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX,
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 	POWER_SUPPLY_PROP_ENERGY_FULL_DESIGN,
@@ -727,6 +800,11 @@ static int axp_bat_get_property(struct power_supply *psy, enum power_supply_prop
 			val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
 			return 0;
 		}
+		if (axp->held && axp->usb_online) {
+			// Held at the end of charge voltage with a cable in.
+			val->intval = POWER_SUPPLY_STATUS_FULL;
+			return 0;
+		}
 		ret = axp_read(axp, AXP_STATUS2, buf, 1);
 		if (ret)
 			return ret;
@@ -761,7 +839,13 @@ static int axp_bat_get_property(struct power_supply *psy, enum power_supply_prop
 		val->intval = POWER_SUPPLY_TECHNOLOGY_LION;
 		return 0;
 	case POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN:
-		val->intval = BAT_VOLTAGE_MAX_DESIGN;
+		val->intval = axp->vmax_design;
+		return 0;
+	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
+		val->intval = axp_cv_mv[READ_ONCE(axp->cv_sel)] * 1000;
+		return 0;
+	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX:
+		val->intval = axp_cv_mv[axp->cv_max_sel] * 1000;
 		return 0;
 	case POWER_SUPPLY_PROP_VOLTAGE_MIN_DESIGN:
 		val->intval = BAT_VOLTAGE_MIN_DESIGN;
@@ -795,11 +879,11 @@ static int axp_bat_get_property(struct power_supply *psy, enum power_supply_prop
 			val->intval = -1;
 			return 0;
 		}
-		axp_read(axp, AXP_GAUGE_CFG, buf, 1);
-		if (!(buf[0] & GAUGE_CFG_SRAM)) {
-			dev_warn(axp->dev, "something reset the gauge\n");
-			axp_init_chip(axp);
-			msleep(500);
+		// The gauge without its battery model (nothing loads it here):
+		// no level.
+		if (axp_read(axp, AXP_GAUGE_CFG, buf, 1) < 0 || !(buf[0] & GAUGE_CFG_SRAM)) {
+			val->intval = -1;
+			return 0;
 		}
 		ret = axp_read(axp, AXP_SOC, buf, 1);
 		if (ret < 0)
@@ -854,14 +938,22 @@ static int axp_bat_get_property(struct power_supply *psy, enum power_supply_prop
 
 // CAPACITY_ALERT_MIN: the level 1 warning, 5 + N %, N up to 20. Not
 // writeable from sysfs, as on 4.4.
+// CONSTANT_CHARGE_VOLTAGE: the end of charge voltage, axp_set_charge_voltage().
 static int axp_bat_set_property(struct power_supply *psy, enum power_supply_property psp,
 				const union power_supply_propval *val)
 {
 	struct axp2101 *axp = power_supply_get_drvdata(psy);
 
+	if (psp == POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE)
+		return axp_set_charge_voltage(axp, val->intval);
 	if (psp != POWER_SUPPLY_PROP_CAPACITY_ALERT_MIN || val->intval < 0 || val->intval > 20)
 		return -EINVAL;
 	return regmap_update_bits(axp->regmap, AXP_LOW_WARN, 0xf0, val->intval << 4);
+}
+
+static int axp_bat_property_writeable(struct power_supply *psy, enum power_supply_property psp)
+{
+	return psp == POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE;
 }
 
 static int axp_ac_get_property(struct power_supply *psy, enum power_supply_property psp,
@@ -930,6 +1022,7 @@ static int axp_usb_set_property(struct power_supply *psy, enum power_supply_prop
 		if (val->intval < 0)
 			return -EINVAL;
 		axp->charge_current = val->intval;
+		axp->charge_current_set = true;
 		if (val->intval > 500) {
 			axp->plug_count = 0;
 			return 0;
@@ -983,8 +1076,19 @@ static ssize_t charger_store(struct device *dev, struct device_attribute *attr, 
 }
 static DEVICE_ATTR_RW(charger);
 
+// "charge_held": 1 while the charger is held off at the end of charge
+// voltage.
+static ssize_t charge_held_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct axp2101 *axp = power_supply_get_drvdata(dev_get_drvdata(dev));
+
+	return sysfs_emit(buf, "%d\n", READ_ONCE(axp->held));
+}
+static DEVICE_ATTR_RO(charge_held);
+
 static struct attribute *axp2101_bat_attrs[] = {
 	&dev_attr_charger.attr,
+	&dev_attr_charge_held.attr,
 	NULL,
 };
 ATTRIBUTE_GROUPS(axp2101_bat);
@@ -996,6 +1100,7 @@ static const struct power_supply_desc axp2101_bat_desc = {
 	.num_properties = ARRAY_SIZE(axp2101_bat_props),
 	.get_property = axp_bat_get_property,
 	.set_property = axp_bat_set_property,
+	.property_is_writeable = axp_bat_property_writeable,
 };
 
 static const struct power_supply_desc axp2101_usb_desc = {
@@ -1016,8 +1121,8 @@ static const struct power_supply_desc axp2101_ac_desc = {
 	.get_property = axp_ac_get_property,
 };
 
-// Follows VBUS for the "usb" and "ac" supplies and sets the charge current
-// PLUG_SETTLE polls after it comes.
+// Follows VBUS for the "usb" and "ac" supplies, and puts back a charge
+// current set from user space PLUG_SETTLE polls after it comes.
 static void axp_check_vbus(struct axp2101 *axp)
 {
 	u8 status, online;
@@ -1033,13 +1138,13 @@ static void axp_check_vbus(struct axp2101 *axp)
 		power_supply_changed(axp->usb);
 		power_supply_changed(axp->bat);
 	} else if (online && axp->plug_count < PLUG_SETTLE) {
-		if (++axp->plug_count == PLUG_SETTLE && !axp->charging_off)
+		if (++axp->plug_count == PLUG_SETTLE && !axp->charging_off &&
+		    axp->charge_current_set)
 			axp_set_charge_current(axp, axp->charge_current);
 	}
 }
 
-// The battery check, every POLL_MS. CHECK_ENABLE resets the gauge with VBUS
-// there and turns charging on. CHECK_RUN follows the charger state and
+// The battery check, every POLL_MS: the charger state and
 // whether a battery is there: three battery voltages of 2 V or more in a row
 // (chip 0x47), or REG00h bit 3 (chip 0x4a). A battery coming or going resets
 // the gauge, turns CHGLED on or off and restarts the second the gauge needs
@@ -1051,28 +1156,6 @@ static void axp_battery_check(struct work_struct *work)
 	bool present;
 
 	axp_check_vbus(axp);
-
-	if (axp->check == CHECK_START) {
-		axp->check = CHECK_ENABLE;
-		goto requeue;
-	}
-
-	if (axp->check == CHECK_ENABLE) {
-		axp->check = CHECK_RUN;
-		axp_read(axp, AXP_STATUS1, buf, 1);
-		if (buf[0] & STATUS1_VBUS_GOOD) {
-			if (axp_reset_gauge(axp) < 0) {
-				axp->check = CHECK_ENABLE;
-				goto requeue;
-			}
-			msleep(10);
-		}
-		axp->gauge_ok = 1;
-		mutex_lock(&axp->lock);
-		axp_charge_enable_write(axp);
-		mutex_unlock(&axp->lock);
-		goto requeue;
-	}
 
 	if (axp_read(axp, AXP_STATUS2, buf, 1) < 0)
 		goto requeue;
@@ -1103,23 +1186,28 @@ static void axp_battery_check(struct work_struct *work)
 			axp->gauge_ok = 0;
 		axp_reset_gauge(axp);
 		axp->present_changed = ktime_get();
-		regmap_update_bits(axp->regmap, AXP_CHGLED, BIT(0), present ? BIT(0) : 0);
+		regmap_update_bits(axp->regmap, AXP_CHGLED, BIT(0),
+				   present && axp->chgled_on ? BIT(0) : 0);
 		power_supply_changed(axp->bat);
 	}
 
 	if (axp->present && ktime_ms_delta(ktime_get(), axp->present_changed) > 1000)
 		axp->gauge_ok = 1;
 
+	axp_hold_check(axp);
+
 requeue:
 	queue_delayed_work(system_freezable_wq, &axp->work, msecs_to_jiffies(POLL_MS));
 }
 
-// Turns charging on, whatever charge_control_limit_max had it at.
+// Turns charging on again if charge_control_limit_max had it off.
 static void axp_charge_release(struct axp2101 *axp)
 {
 	mutex_lock(&axp->lock);
-	axp->charge_blocked = false;
-	axp_charge_enable_write(axp);
+	if (axp->charge_blocked) {
+		axp->charge_blocked = false;
+		axp_charge_enable_write(axp);
+	}
 	mutex_unlock(&axp->lock);
 }
 
@@ -1165,29 +1253,170 @@ static void axp2101_setup_system(struct axp2101 *axp)
 	regmap_update_bits(map, AXP_IRQ_LEVEL, 0xc3, 2);
 }
 
-static void axp2101_setup_charger(struct axp2101 *axp)
+// One device tree setting: the bits of MASK in REG set to VAL, written even
+// when they hold it already; a change is logged.
+static void axp_dt_reg(struct axp2101 *axp, const char *what, u8 reg, u8 mask, unsigned int val)
+{
+	unsigned int old;
+
+	if (regmap_read(axp->regmap, reg, &old) < 0 ||
+	    regmap_write_bits(axp->regmap, reg, mask, val) < 0)
+		return;
+	if ((old & mask) != (val & mask))
+		dev_info(axp->dev, "%s: REG%02Xh 0x%02x -> 0x%02x\n", what, reg, old,
+			 (old & ~mask) | (val & mask));
+}
+
+// The charger's and the gauge's registers from the device tree (see the top).
+static void axp2101_setup_dt(struct axp2101 *axp)
 {
 	struct device_node *np = axp->dev->of_node;
+	unsigned int sel;
+	u32 v, w[2];
+
+	axp->chgled_on = true;
+	if (!of_property_read_u32(np, "x-powers,input-current-limit-ma", &v)) {
+		for (sel = 1; sel <= AXP_IIN_MAX_SEL && iin_lim_tbl[sel] <= v; sel++)
+			;
+		axp_dt_reg(axp, "input current limit", AXP_IIN_LIM, 0x07, sel - 1);
+	}
+	if (!of_property_read_u32(np, "x-powers,precharge-current-ma", &v))
+		axp_dt_reg(axp, "precharge current", AXP_IPRECHG, 0x0f, min(v, 200u) / 25);
+	if (!of_property_read_u32(np, "x-powers,charge-term-current-ma", &v))
+		axp_dt_reg(axp, "termination current", AXP_ITERM, 0x1f, BIT(4) | min(v, 200u) / 25);
+	if (!of_property_read_u32_array(np, "x-powers,low-battery-warning-percent", w, 2))
+		axp_dt_reg(axp, "low battery warning", AXP_LOW_WARN, 0xff,
+			   (clamp(w[0], 5u, 20u) - 5) << 4 | min(w[1], 15u));
+	if (!of_property_read_u32(np, "x-powers,battery-detection", &v))
+		axp_dt_reg(axp, "battery detection", AXP_BAT_DET, BIT(0), v ? BIT(0) : 0);
+	if (!of_property_read_u32(np, "x-powers,batfet-in-poweroff", &v))
+		axp_dt_reg(axp, "BATFET in power off", AXP_BATFET_CTRL, BIT(3), v ? BIT(3) : 0);
+	if (!of_property_read_u32(np, "x-powers,ts-pin-control", &v))
+		axp_dt_reg(axp, "TS pin", AXP_TS_CTRL, 0x1f, v);
+	if (!of_property_read_u32_array(np, "x-powers,ts-charge-limits-mv", w, 2)) {
+		axp_dt_reg(axp, "TS cold limit", AXP_TS_VLTF_CHG, 0xff, min(w[0] / 32, 255u));
+		axp_dt_reg(axp, "TS hot limit", AXP_TS_VHTF_CHG, 0xff, min(w[1] / 2, 255u));
+	}
+	if (!of_property_read_u32(np, "x-powers,chgled-control", &v)) {
+		axp->chgled_on = v & BIT(0);
+		axp_dt_reg(axp, "CHGLED", AXP_CHGLED, 0x07, v);
+	}
+}
+
+// Opens the gauge's model memory (REGA2h bit 0 low then high).
+static int axp_brom_open(struct axp2101 *axp)
+{
+	int ret;
+
+	ret = regmap_update_bits(axp->regmap, AXP_GAUGE_CFG, GAUGE_CFG_BROM, 0);
+	if (ret < 0)
+		return ret;
+	return regmap_update_bits(axp->regmap, AXP_GAUGE_CFG, GAUGE_CFG_BROM, GAUGE_CFG_BROM);
+}
+
+// The device tree's battery model into the gauge, when the gauge runs its
+// ROM one: after a power loss, which clears REGA2h. The vendor sequence:
+// charging off for a second, the gauge reset, the model written into the
+// opened memory, the memory opened again and the gauge switched to it, and
+// reset. Charging is put back as it was.
+static void axp_load_model(struct axp2101 *axp)
+{
+	const u8 *model;
+	unsigned int cfg, en = MODULE_EN_CHARGE;
+	int i, len, ret;
+
+	model = of_get_property(axp->dev->of_node, "x-powers,battery-model", &len);
+	if (!model || len <= 0)
+		return;
+	if (regmap_read(axp->regmap, AXP_GAUGE_CFG, &cfg) < 0 || (cfg & GAUGE_CFG_SRAM))
+		return;
+
+	dev_info(axp->dev, "the gauge runs its ROM model: loading the battery model\n");
+	regmap_read(axp->regmap, AXP_MODULE_EN, &en);
+	ret = regmap_update_bits(axp->regmap, AXP_MODULE_EN, MODULE_EN_CHARGE, 0);
+	if (ret < 0)
+		goto out;
+	msleep(1000);
+
+	ret = axp_reset_gauge(axp);
+	if (ret >= 0)
+		ret = axp_brom_open(axp);
+	for (i = 0; ret >= 0 && i < len; i++)
+		ret = regmap_write(axp->regmap, AXP_BROM, model[i]);
+	if (ret >= 0)
+		ret = axp_brom_open(axp);
+	if (ret >= 0)
+		ret = regmap_update_bits(axp->regmap, AXP_GAUGE_CFG,
+					 GAUGE_CFG_BROM | GAUGE_CFG_SRAM, GAUGE_CFG_SRAM);
+	if (ret >= 0)
+		ret = axp_reset_gauge(axp);
+	if (ret < 0) {
+		dev_warn(axp->dev, "battery model not loaded: %d\n", ret);
+		regmap_update_bits(axp->regmap, AXP_GAUGE_CFG, GAUGE_CFG_BROM, 0);
+		axp_reset_gauge(axp);
+	}
+out:
+	regmap_update_bits(axp->regmap, AXP_MODULE_EN, MODULE_EN_CHARGE, en & MODULE_EN_CHARGE);
+}
+
+static void axp2101_read_charger(struct axp2101 *axp)
+{
+	struct device_node *np = axp->dev->of_node;
+	struct device_node *bat;
 	struct regmap *map = axp->regmap;
-	u32 cv = 4200, iterm = 100;
+	unsigned int reg = 0;
+	u32 cv = 4200, uv;
 
-	of_property_read_u32(np, "x-powers,charge-voltage-mv", &cv);
-	of_property_read_u32(np, "x-powers,charge-term-current-ma", &iterm);
-	iterm = clamp_val(iterm, 25, 375);
+	// The battery's maximum: monitored-battery's
+	// constant-charge-voltage-max-microvolt, or x-powers,charge-voltage-mv.
+	axp->vmax_design = BAT_VOLTAGE_MAX_DESIGN;
+	bat = of_parse_phandle(np, "monitored-battery", 0);
+	if (bat && !of_property_read_u32(bat, "constant-charge-voltage-max-microvolt", &uv))
+		cv = uv / 1000;
+	else
+		of_property_read_u32(np, "x-powers,charge-voltage-mv", &cv);
+	if (bat && !of_property_read_u32(bat, "voltage-max-design-microvolt", &uv))
+		axp->vmax_design = uv;
+	of_node_put(bat);
+	if (cv < 4000) {
+		dev_warn(axp->dev, "charge voltage %u mV is below 4000 mV, charging to 4000 mV\n", cv);
+		cv = 4000;
+	}
+	axp->cv_max_sel = axp_cv_sel(axp->dev, cv);
 
-	regmap_update_bits(map, AXP_TS_CTRL, 0x0a, 0);
-	axp->cv_sel = axp_cv_sel(axp->dev, cv);
-	regmap_update_bits(map, AXP_CV, 0x07, axp->cv_sel);
-	regmap_update_bits(map, AXP_BTN_CHG_CV, 0x07, 3);
-	regmap_update_bits(map, AXP_CHGLED, 0x07, 0);
-	regmap_write(map, AXP_LOW_WARN, (LOW_WARN1 - 5) << 4 | LOW_WARN2);
-	regmap_update_bits(map, AXP_IPRECHG, 0x0f, 4);
-	regmap_update_bits(map, AXP_ITERM, 0x1f, BIT(4) | iterm / 25);
-	if (axp->dcdc3_pwm)
-		regmap_update_bits(map, AXP_DCDC_PWM, BIT(4), BIT(4));
-	axp_set_input_current_limit(axp, axp->input_limit);
-	axp_set_charge_current(axp, axp->charge_current);
-	regmap_write(map, AXP_BAT_DET, 1);
+	// The end of charge voltage as the PMIC holds it (4.20 V, its own,
+	// after a power loss); one above the maximum is lowered once the
+	// supplies are up (axp_load_target()).
+	regmap_read(map, AXP_CV, &reg);
+	reg &= 0x07;
+	axp->cv_sel = reg >= 1 && reg < ARRAY_SIZE(axp_cv_mv) ? reg : 3;
+
+	// The currents as they are.
+	if (!regmap_read(map, AXP_ICC, &reg)) {
+		reg &= 0x1f;
+		axp->charge_current = reg <= 8 ? reg * 25 : 200 + (reg - 8) * 100;
+	}
+	if (!regmap_read(map, AXP_IIN_LIM, &reg) && (reg & 0x07) < ARRAY_SIZE(iin_lim_tbl))
+		axp->input_limit = iin_lim_tbl[reg & 0x07];
+
+	// A charger left off by the hold of an earlier run stays held, until
+	// the battery is 100 mV below the target (axp_hold_check()).
+	if (!regmap_read(map, AXP_MODULE_EN, &reg) && !(reg & MODULE_EN_CHARGE)) {
+		axp->held = true;
+		axp->held_unknown = true;
+	}
+	dev_info(axp->dev, "charging to %u mV, at most %u mV%s\n", axp_cv_mv[axp->cv_sel],
+		 axp_cv_mv[axp->cv_max_sel], axp->held ? ", charger off" : "");
+}
+
+// The maximum, when the PMIC charges above it: the only charger write of the
+// load.
+static void axp_load_target(struct axp2101 *axp)
+{
+	unsigned int sel = min(axp->cv_sel, axp->cv_max_sel);
+
+	if (sel != axp->cv_sel)
+		axp_set_charge_voltage(axp, axp_cv_mv[sel] * 1000);
 }
 
 static int axp2101_probe(struct i2c_client *client)
@@ -1208,7 +1437,6 @@ static int axp2101_probe(struct i2c_client *client)
 	axp->charge_current = CHARGE_CURRENT_MA;
 	axp->input_limit = INPUT_LIMIT_MA;
 	axp->present = 1;
-	axp->check = CHECK_RUN;
 	axp->vbat_ok[0] = axp->vbat_ok[1] = axp->vbat_ok[2] = true;
 	axp->dcdc3_pwm = of_property_read_bool(dev->of_node, "x-powers,dcdc3-forced-pwm");
 	i2c_set_clientdata(client, axp);
@@ -1239,13 +1467,14 @@ static int axp2101_probe(struct i2c_client *client)
 					     axp2101_regulators[i].name);
 	}
 
-	axp2101_setup_charger(axp);
-	ret = axp_init_chip(axp);
-	if (ret < 0) {
-		// The model load may have turned charging off.
-		axp_charge_release(axp);
-		return dev_err_probe(dev, ret, "charger setup failed\n");
-	}
+	if (axp->dcdc3_pwm)
+		regmap_update_bits(axp->regmap, AXP_DCDC_PWM, BIT(4), BIT(4));
+	axp2101_setup_dt(axp);
+	axp_load_model(axp);
+	axp2101_read_charger(axp);
+	ret = axp_read_chip(axp);
+	if (ret < 0)
+		return dev_err_probe(dev, ret, "charger not read\n");
 
 	psy_cfg.of_node = dev->of_node;
 	psy_cfg.drv_data = axp;
@@ -1268,6 +1497,8 @@ static int axp2101_probe(struct i2c_client *client)
 		goto err_psy;
 	}
 
+	axp_load_target(axp);
+
 	INIT_DELAYED_WORK(&axp->work, axp_battery_check);
 	ret = devm_add_action_or_reset(dev, axp2101_cancel_work, axp);
 	if (ret)
@@ -1289,24 +1520,15 @@ err_psy:
 	return dev_err_probe(dev, PTR_ERR(axp->bat), "power supply not registered\n");
 }
 
-// At power off and restart: the ADC in its low-rate mode for the battery
-// alone (REG36h bit 7), charging on, and the charge current for while the
-// player is off. The charge voltage goes back to the device tree's first:
-// userspace may have lowered it below the battery (a charge limit), and the
-// charger on with its target below the battery makes the PMIC cut the power
-// when VBUS comes.
+// At power off and restart: the poll stops; the PMIC is left as it is (the
+// charge voltage, the currents and a charger held off at the target stay
+// for while the player is off and for the next boot).
 static void axp2101_shutdown(struct i2c_client *client)
 {
 	struct axp2101 *axp = i2c_get_clientdata(client);
 
 	cancel_delayed_work_sync(&axp->work);
-	regmap_write(axp->regmap, AXP_VBAT_H, 0);
-	axp_write(axp, AXP_TS_H, 0x80);
-	regmap_update_bits(axp->regmap, AXP_CV, 0x07, axp->cv_sel);
-	axp_charge_release(axp);
-	axp_set_charge_current(axp, SHUTDOWN_CURRENT_MA);
 }
-
 // DCDC3 leaves forced PWM for the suspend.
 static int axp2101_suspend(struct device *dev)
 {
