@@ -4,7 +4,7 @@
 # boot: the end of charge voltage and the AXP2101's charge current.
 #
 # The flags are the ",lL,sS" the player writes after the boot logo marker:
-# 19 bytes at 0x20000 of the ota partition, /dev/mtd5 (bootlogo.c):
+# 19 bytes at 0x20000 of the ota partition, /dev/mtd5 (the player's otamarker.c):
 #
 #     theme:T,aA,cC,lL,sS
 #
