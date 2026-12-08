@@ -8,7 +8,7 @@
 #include "../ingenic_sfc_common.h"
 #include "nand_common.h"
 
-#define ZB_DEVICES_NUM         1
+#define ZB_DEVICES_NUM         2
 #define TSETUP      20
 #define THOLD       20
 #define TSHSL_R     100
@@ -41,12 +41,16 @@ static struct ingenic_sfcnand_base_param zb_param[ZB_DEVICES_NUM] = {
 		.plane_select = 0,
 		.ecc_max = 8,
 		.need_quad = 1,
+		/* ZB35Q01C datasheet (v0.0, 2025-11-12), 3.7.1: 20 links */
+		.bbm_lut_entries = 20,
 	},
 
 };
 
 static struct device_id_struct device_id[ZB_DEVICES_NUM] = {
 	DEVICE_ID_STRUCT(0x41, "ZB35Q01A", &zb_param[0]),
+	/* the ZB35Q01C as U-Boot's spinand zbit.c reads it on the R1: same geometry */
+	DEVICE_ID_STRUCT(0xC1, "ZB35Q01C", &zb_param[0]),
 };
 
 static cdt_params_t *zb_get_cdt_params(struct sfc_flash *flash, uint16_t device_id)
@@ -55,6 +59,7 @@ static cdt_params_t *zb_get_cdt_params(struct sfc_flash *flash, uint16_t device_
 
 	switch (device_id) {
 	case 0x41:
+	case 0xC1:
 		break;
 	default:
 		dev_err(flash->dev, "device_id err, please check your  device id: device_id = 0x%02x\n", device_id);
@@ -68,10 +73,17 @@ static inline int deal_ecc_status(struct sfc_flash *flash, uint16_t device_id, u
 {
 	switch (device_id) {
 	case 0x41:
+	case 0xC1:
+		/*
+		 * 01: 1 to 8 bits corrected (ZB35Q01C datasheet, table 3-6),
+		 * reported as 4, under the bitflip threshold (ecc_max - 1); 11
+		 * (reserved there) as 8. As U-Boot's zbit.c and the stock kernel.
+		 */
 		switch ((ecc_status >> 4) & 0x3) {
 		case 0x0:
-		case 0x1:
 			return 0;
+		case 0x1:
+			return 4;
 		case 0x3:
 			return 8;
 		case 0x2:

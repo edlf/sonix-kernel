@@ -872,6 +872,22 @@ static void params_to_cdt(cdt_params_t *params, struct sfc_cdt *cdt)
 	/* 11. ecc status read */
 	MK_CMD(cdt[NAND_ECC_STATUS_READ], params->ecc_r, 0, DEFAULT_ADDRMODE, ENABLE);
 
+	/*
+	 * 12. bad block management (Winbond): write enable, A1h with the bad
+	 * (LBA) and the good (PBA) block number, 16 bits each, as one 4-byte
+	 * address (rowaddr = LBA << 16 | PBA), then OIP polled; and A5h, its
+	 * 8 dummy clocks sent as a 1-byte address of 0, as NAND_TRY_ID_DMY does.
+	 */
+	MK_CMD(cdt[NAND_BBM_WRITE_ENABLE], params->w_en, 1, DEFAULT_ADDRMODE, DISABLE);
+	cdt[NAND_BBM_SWAP].link = CMD_LINK(1, ROW_ADDR, TM_STD_SPI);
+	cdt[NAND_BBM_SWAP].xfer = CMD_XFER(4, DISABLE, 0, DISABLE, SPINAND_CMD_BBM_SWAP);
+	cdt[NAND_BBM_SWAP].staExp = 0;
+	cdt[NAND_BBM_SWAP].staMsk = 0;
+	MK_ST(cdt[NAND_BBM_GET_FEATURE], params->oip, 0, STA_ADDR0, 1, ENABLE, DISABLE, TM_STD_SPI);
+	cdt[NAND_BBM_READ_LUT].link = CMD_LINK(0, ROW_ADDR, TM_STD_SPI);
+	cdt[NAND_BBM_READ_LUT].xfer = CMD_XFER(1, DISABLE, 0, ENABLE, SPINAND_CMD_BBM_READ_LUT);
+	cdt[NAND_BBM_READ_LUT].staExp = 0;
+	cdt[NAND_BBM_READ_LUT].staMsk = 0;
 }
 
 static void nand_create_cdt_table(struct sfc *sfc, void *flash_info, uint32_t flag)
@@ -931,10 +947,10 @@ static void nand_create_cdt_table(struct sfc *sfc, void *flash_info, uint32_t fl
 		/* second create cdt table */
 		if (!(flag & DEFAULT_CDT)) {
 			/* second create cdt table (update)*/
-			write_cdt(sfc, sfc_cdt, NAND_STANDARD_READ_TO_CACHE, NAND_ECC_STATUS_READ);
+			write_cdt(sfc, sfc_cdt, NAND_STANDARD_READ_TO_CACHE, NAND_MAX_INDEX - 1);
 		} else {
 			/* create full cdt table (default && update)*/
-			write_cdt(sfc, sfc_cdt, NAND_RESET, NAND_ECC_STATUS_READ);
+			write_cdt(sfc, sfc_cdt, NAND_RESET, NAND_MAX_INDEX - 1);
 		}
 	}
 	//dump_cdt(sfc);
@@ -1287,6 +1303,230 @@ static struct attribute_group nand_fmw_attr_group = {
 };
 #endif
 
+/*
+ * Bad block management look up table (Winbond SPI NAND, and Zbit's, the same).
+ *
+ * The chip itself can stand a good block in for a bad one: A1h writes a link
+ * (LBA, the bad block, to PBA, the good block) into a small non-volatile
+ * table, after which every read, program and erase of the LBA goes to the
+ * PBA. A link cannot be removed, and the table is small (20 links on the
+ * W25N01GV and ZB35Q01C, 40 on the W25N04LW; the maker may have used some). A5h
+ * reads it back, four bytes a link: LBA (bit 15 enabled, bit 14 no longer
+ * valid) then PBA, big endian; an unused link reads 0. Status register 3
+ * (C0h) bit 6, LUT-F, is set once every link is used.
+ *
+ * In sysfs, on chips with bbm_lut_entries:
+ *   bbm_lut     the table: "<link> <LBA> <PBA> <state>" for each used link,
+ *               then "full <LUT-F>"
+ *   bbm_swap    write "<LBA> <PBA>" (block numbers) to add a link. Refused
+ *               unless: the table has room; both are blocks of the MTD
+ *               device (not the space CONFIG_INGENIC_SFCNAND_FMW hides);
+ *               the PBA lies past every partition, so nothing else uses it;
+ *               the PBA reads good and is in no link yet; the LBA is in no
+ *               enabled link. The PBA's contents become the LBA's: write the
+ *               LBA again afterwards.
+ */
+#define BBM_LUT_FULL		(1 << 6)	/* status register 3 (C0h) */
+#define BBM_LINK_ENABLE		(1 << 15)
+#define BBM_LINK_INVALID	(1 << 14)
+#define BBM_BLOCK_MASK		0x3fff
+
+static struct sfc_flash *bbm_flash;
+
+/* The table, entries * 4 bytes into BUF. Called with flash->lock held. */
+static int bbm_read_lut(struct sfc_flash *flash, uint8_t *buf, int entries)
+{
+	struct sfc_cdt_xfer xfer;
+
+	memset(&xfer, 0, sizeof(xfer));
+	xfer.cmd_index = NAND_BBM_READ_LUT;
+	xfer.rowaddr = 0;
+	xfer.dataen = ENABLE;
+	xfer.config.datalen = entries * 4;
+	xfer.config.data_dir = GLB0_TRAN_DIR_READ;
+	xfer.config.ops_mode = CPU_OPS;
+	xfer.config.buf = buf;
+	if (sfc_sync_cdt(flash->sfc, &xfer)) {
+		dev_err(flash->dev, "bbm: reading the look up table failed\n");
+		return -EIO;
+	}
+	return 0;
+}
+
+static void bbm_link(const uint8_t *buf, int i, uint16_t *lba, uint16_t *pba)
+{
+	*lba = buf[4 * i] << 8 | buf[4 * i + 1];
+	*pba = buf[4 * i + 2] << 8 | buf[4 * i + 3];
+}
+
+/* The end of the last partition, in blocks; 0 without partitions. */
+static uint32_t bbm_partitions_end(struct sfc_flash *flash)
+{
+	struct ingenic_sfcnand_flashinfo *nand_info = flash->flash_info;
+	struct mtd_partition *part = nand_info->partition.partition;
+	uint64_t end = 0;
+	int i;
+
+	for (i = 0; part && i < nand_info->partition.num_partition; i++) {
+		if (part[i].offset + part[i].size > end) {
+			end = part[i].offset + part[i].size;
+		}
+	}
+	return div_u64(end + flash->mtd.erasesize - 1, flash->mtd.erasesize);
+}
+
+static ssize_t bbm_lut_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct sfc_flash *flash = bbm_flash;
+	struct ingenic_sfcnand_flashinfo *nand_info = flash->flash_info;
+	int entries = nand_info->param.bbm_lut_entries;
+	uint8_t *lut, status = 0;
+	uint16_t lba, pba;
+	ssize_t len = 0;
+	int i, ret;
+
+	lut = kzalloc(entries * 4, GFP_KERNEL);
+	if (!lut) {
+		return -ENOMEM;
+	}
+	mutex_lock(&flash->lock);
+	ret = bbm_read_lut(flash, lut, entries);
+	if (!ret) {
+		ret = ingenic_sfc_nand_get_feature(flash, SPINAND_ADDR_STATUS, &status);
+	}
+	mutex_unlock(&flash->lock);
+	if (ret) {
+		kfree(lut);
+		return ret;
+	}
+
+	for (i = 0; i < entries; i++) {
+		bbm_link(lut, i, &lba, &pba);
+		if (!(lba & (BBM_LINK_ENABLE | BBM_LINK_INVALID)) && !pba) {
+			continue;	/* unused */
+		}
+		len += sysfs_emit_at(buf, len, "%d %u %u %s\n", i, lba & BBM_BLOCK_MASK, pba,
+		                     !(lba & BBM_LINK_ENABLE) ? "unknown" :
+		                     (lba & BBM_LINK_INVALID) ? "invalid" : "enabled");
+	}
+	len += sysfs_emit_at(buf, len, "full %d\n", !!(status & BBM_LUT_FULL));
+	kfree(lut);
+	return len;
+}
+static DEVICE_ATTR(bbm_lut, 0400, bbm_lut_show, NULL);
+
+static ssize_t bbm_swap_store(struct device *dev, struct device_attribute *attr,
+                              const char *buf, size_t count)
+{
+	struct sfc_flash *flash = bbm_flash;
+	struct ingenic_sfcnand_flashinfo *nand_info = flash->flash_info;
+	int entries = nand_info->param.bbm_lut_entries;
+	uint32_t blocks = div_u64(flash->mtd.size, flash->mtd.erasesize);
+	uint32_t first_free = bbm_partitions_end(flash);
+	struct sfc_cdt_xfer xfer;
+	unsigned int lba, pba;
+	uint16_t l, p;
+	uint8_t *lut, status = 0;
+	int i, ret;
+
+	if (sscanf(buf, "%i %i", &lba, &pba) != 2) {
+		return -EINVAL;
+	}
+	if (lba >= blocks || pba >= blocks || lba == pba || lba > BBM_BLOCK_MASK) {
+		dev_err(flash->dev, "bbm: blocks %u and %u: not two blocks of the %u\n", lba, pba, blocks);
+		return -EINVAL;
+	}
+	if (!first_free || pba < first_free) {
+		dev_err(flash->dev, "bbm: block %u is not past the partitions (from block %u)\n", pba, first_free);
+		return -EINVAL;
+	}
+	if (ingenic_sfcnand_block_isbab(&flash->mtd, (loff_t)pba * flash->mtd.erasesize)) {
+		dev_err(flash->dev, "bbm: block %u is bad itself\n", pba);
+		return -EINVAL;
+	}
+
+	lut = kzalloc(entries * 4, GFP_KERNEL);
+	if (!lut) {
+		return -ENOMEM;
+	}
+	mutex_lock(&flash->lock);
+	ret = ingenic_sfc_nand_get_feature(flash, SPINAND_ADDR_STATUS, &status);
+	if (ret) {
+		goto out;
+	}
+	if (status & BBM_LUT_FULL) {
+		dev_err(flash->dev, "bbm: the look up table is full\n");
+		ret = -ENOSPC;
+		goto out;
+	}
+	ret = bbm_read_lut(flash, lut, entries);
+	if (ret) {
+		goto out;
+	}
+	for (i = 0; i < entries; i++) {
+		bbm_link(lut, i, &l, &p);
+		if (!(l & BBM_LINK_ENABLE)) {
+			continue;
+		}
+		if (p == pba || (l & BBM_BLOCK_MASK) == pba) {
+			dev_err(flash->dev, "bbm: block %u is in link %d already\n", pba, i);
+			ret = -EBUSY;
+			goto out;
+		}
+		if ((l & BBM_BLOCK_MASK) == lba && !(l & BBM_LINK_INVALID)) {
+			dev_err(flash->dev, "bbm: block %u is linked to %u already (link %d)\n", lba, p, i);
+			ret = -EBUSY;
+			goto out;
+		}
+	}
+
+	/* write enable, A1h LBA PBA, then OIP polled (NAND_BBM_*) */
+	memset(&xfer, 0, sizeof(xfer));
+	xfer.cmd_index = NAND_BBM_WRITE_ENABLE;
+	xfer.rowaddr = lba << 16 | pba;
+	xfer.staaddr0 = SPINAND_ADDR_STATUS;
+	xfer.dataen = DISABLE;
+	if (sfc_sync_cdt(flash->sfc, &xfer)) {
+		dev_err(flash->dev, "bbm: the swap command failed\n");
+		ret = -EIO;
+		goto out;
+	}
+
+	/* the table again: the link has to be there */
+	ret = bbm_read_lut(flash, lut, entries);
+	if (ret) {
+		goto out;
+	}
+	ret = -EIO;
+	for (i = 0; i < entries; i++) {
+		bbm_link(lut, i, &l, &p);
+		if ((l & (BBM_LINK_ENABLE | BBM_LINK_INVALID)) == BBM_LINK_ENABLE &&
+		    (l & BBM_BLOCK_MASK) == lba && p == pba) {
+			ret = 0;
+			break;
+		}
+	}
+	if (ret) {
+		dev_err(flash->dev, "bbm: no link %u -> %u in the look up table after the swap\n", lba, pba);
+	} else {
+		dev_warn(flash->dev, "bbm: block %u now stands for bad block %u (link %d)\n", pba, lba, i);
+	}
+out:
+	mutex_unlock(&flash->lock);
+	kfree(lut);
+	return ret ? ret : count;
+}
+static DEVICE_ATTR(bbm_swap, 0200, NULL, bbm_swap_store);
+
+static struct attribute *nand_bbm_attrs[] = {
+	&dev_attr_bbm_lut.attr,
+	&dev_attr_bbm_swap.attr,
+	NULL,
+};
+static const struct attribute_group nand_bbm_attr_group = {
+	.attrs = nand_bbm_attrs,
+};
+
 int ingenic_sfcnand_suspend(struct mtd_info *mtd)
 {
 	return 0;
@@ -1470,6 +1710,13 @@ int ingenic_sfc_nand_probe(struct sfc_flash *flash)
 		}
 		ret = -ENODEV;
 		goto free_all;
+	}
+
+	if (nand_info->param.bbm_lut_entries) {
+		bbm_flash = flash;
+		if (sysfs_create_group(&flash->dev->kobj, &nand_bbm_attr_group)) {
+			dev_warn(flash->dev, "bbm: sysfs attributes not created\n");
+		}
 	}
 
 #ifdef CONFIG_INGENIC_SFCNAND_FMW

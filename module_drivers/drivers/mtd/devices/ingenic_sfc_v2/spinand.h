@@ -33,6 +33,13 @@ struct ingenic_sfcnand_base_param {
 
 	uint8_t ecc_max;
 	uint8_t need_quad;
+
+	/*
+	 * Links in the chip's bad block management look up table (Winbond:
+	 * A1h swaps a bad block for a good one, A5h reads the table); 0 for a
+	 * chip without one. See the bbm attributes in ingenic_sfc_nand.c.
+	 */
+	uint8_t bbm_lut_entries;
 };
 
 struct flash_address {
@@ -178,6 +185,12 @@ enum {
 
 	/* 11. ecc status read */
 	NAND_ECC_STATUS_READ,
+
+	/* 12. bad block management (Winbond, Zbit): swap blocks, read the LUT */
+	NAND_BBM_WRITE_ENABLE,
+	NAND_BBM_SWAP,
+	NAND_BBM_GET_FEATURE,
+	NAND_BBM_READ_LUT,
 
 	/* index count */
 	NAND_MAX_INDEX,

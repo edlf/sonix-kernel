@@ -8,7 +8,7 @@
 #include "../ingenic_sfc_common.h"
 #include "nand_common.h"
 
-#define WINBOND_DEVICES_NUM         3
+#define WINBOND_DEVICES_NUM         4
 #define TSETUP      5
 #define THOLD       5
 #define TSHSL_R     10
@@ -39,6 +39,8 @@ static struct ingenic_sfcnand_base_param winbond_param[WINBOND_DEVICES_NUM] = {
 		.plane_select = 0,
 		.ecc_max = 0x4,
 		.need_quad = 1,
+		/* datasheet rev. G, 8.2.7: 20 links */
+		.bbm_lut_entries = 20,
 	},
 	[1] = {
 		/*W25N02KVxxIR/U*/
@@ -81,12 +83,44 @@ static struct ingenic_sfcnand_base_param winbond_param[WINBOND_DEVICES_NUM] = {
 		.ecc_max = 0x4,
 		.need_quad = 1,
 	},
+	[3] = {
+		/*
+		 * W25N04KVxxIR/U, on some HiBy R1s: as U-Boot has it (spinand
+		 * winbond.c), 2048 + 128 byte pages, 64 pages a block, 4096
+		 * blocks, two planes (the plane in column address bit 12, as
+		 * CONVERT_COL_ADDR() sets it), 8 bits of ECC a 512-byte sector.
+		 */
+		.pagesize = 2 * 1024,
+		.oobsize = 128,
+		.blocksize = 2 * 1024 * 64,
+		.flashsize = 2 * 1024 * 64 * 4096,
+
+		.tSETUP = TSETUP,
+		.tHOLD  = THOLD,
+		.tSHSL_R = TSHSL_R,
+		.tSHSL_W = TSHSL_W,
+
+		.tRD = TRD,
+		.tPP = TPP,
+		.tBE = TBE,
+
+		.plane_select = 1,
+		.ecc_max = 8,
+		.need_quad = 1,
+		/*
+		 * Not checked against the W25N04KV's own datasheet: the
+		 * W25N01GV's count. Its sibling W25N04LW has 40; reading 20
+		 * shows only the first 20, and LUT-F still tells a full table.
+		 */
+		.bbm_lut_entries = 20,
+	},
 };
 
 static struct device_id_struct device_id[WINBOND_DEVICES_NUM] = {
 	DEVICE_ID_STRUCT(0xAA21, "W25N01GVZEIG", &winbond_param[0]),
 	DEVICE_ID_STRUCT(0xAA22, "W25N02KVxxIR/U", &winbond_param[1]),
 	DEVICE_ID_STRUCT(0xAE21, "W25N01KVxxIR/U", &winbond_param[2]),
+	DEVICE_ID_STRUCT(0xAA23, "W25N04KVxxIR/U", &winbond_param[3]),
 };
 
 static cdt_params_t *winbond_get_cdt_params(struct sfc_flash *flash, uint16_t device_id)
@@ -97,6 +131,7 @@ static cdt_params_t *winbond_get_cdt_params(struct sfc_flash *flash, uint16_t de
 	case 0xAA21:
 	case 0xAA22:
 	case 0xAE21:
+	case 0xAA23:
 		break;
 	default:
 		dev_err(flash->dev, "device_id err, please check your  device id: device_id = 0x%02x\n", device_id);
@@ -124,10 +159,18 @@ static inline int deal_ecc_status(struct sfc_flash *flash, uint16_t device_id, u
 		break;
 	case 0xAA22:
 	case 0xAE21:
+	case 0xAA23:
 		switch ((ecc_status >> 4) & 0x3) {
 		case 0x0:
 			return 0;
+		case 0x3:
+			/* W25N04KV: 5 to 8 bit flips corrected */
+			if (device_id != 0xAA23) {
+				break;
+			}
+			fallthrough;
 		case 0x1:
+			/* the most bit flips in a sector, feature register 30h bits 7:4 */
 			ret = nand_get_ecc_conf(flash, 0x30);
 			if (ret < 0) {
 				return ret;

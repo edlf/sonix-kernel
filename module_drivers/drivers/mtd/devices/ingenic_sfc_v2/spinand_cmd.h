@@ -3,6 +3,8 @@
 
 #define SPINAND_CMD_RDID                0x9f    /* read spi nand id */
 #define SPINAND_CMD_WREN                0x06    /* spi nand write enable */
+#define SPINAND_CMD_BBM_SWAP            0xa1    /* Winbond: bad block management, swap blocks */
+#define SPINAND_CMD_BBM_READ_LUT        0xa5    /* Winbond: read the BBM look up table */
 #define SPINAND_CMD_PRO_LOAD                    0x02    /* program load */
 #define SPINAND_CMD_PRO_LOAD_X4                 0x32    /* program load fast*/
 #define SPINAND_CMD_PRO_EN              0x10    /* program load execute */
