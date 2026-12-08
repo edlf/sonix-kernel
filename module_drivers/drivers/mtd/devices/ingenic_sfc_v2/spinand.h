@@ -40,6 +40,15 @@ struct ingenic_sfcnand_base_param {
 	 * chip without one. See the bbm attributes in ingenic_sfc_nand.c.
 	 */
 	uint8_t bbm_lut_entries;
+
+	/*
+	 * Write protection for the bootloader: the protection register (A0h)
+	 * value that guards the first boot_protect_blocks blocks and nothing
+	 * else; 0 for none. See the boot_protect attribute in
+	 * ingenic_sfc_nand.c.
+	 */
+	uint8_t boot_protect;
+	uint8_t boot_protect_blocks;
 };
 
 struct flash_address {

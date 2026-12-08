@@ -241,6 +241,19 @@ static int32_t sfcnand_do_erase(struct sfc_flash *flash, uint32_t pageaddr)
 	return ret;
 }
 
+/*
+ * The end of the blocks the chip's block protect bits guard (boot_protect),
+ * in bytes; 0 while they guard nothing. The chip turns a program or erase
+ * there down with P-FAIL or E-FAIL, which would read as a bad block, so
+ * these are refused with -EROFS before they reach it.
+ */
+static uint32_t boot_protect_end;
+
+static bool boot_protected(loff_t addr)
+{
+	return addr < READ_ONCE(boot_protect_end);
+}
+
 static int ingenic_sfcnand_erase(struct mtd_info *mtd, struct erase_info *instr)
 {
 	struct sfc_flash *flash = to_ingenic_spi_nand(mtd);
@@ -253,6 +266,9 @@ static int ingenic_sfcnand_erase(struct mtd_info *mtd, struct erase_info *instr)
 		return -EINVAL;
 	}
 	end = addr + instr->len;
+	if (boot_protected(addr)) {
+		return -EROFS;
+	}
 	mutex_lock(&flash->lock);
 	while (addr < end) {
 		if ((ret = sfcnand_do_erase(flash, addr / mtd->writesize))) {
@@ -377,6 +393,9 @@ static int ingenic_sfcnand_write(struct mtd_info *mtd, loff_t to, size_t len, si
 	struct flash_address flash_address;
 	int32_t ret;
 
+	if (len && boot_protected(to)) {
+		return -EROFS;
+	}
 	while (len) {
 		pageaddr = (uint32_t)to / pagesize;
 		columnaddr = (uint32_t)to % pagesize;
@@ -418,6 +437,9 @@ static int ingenic_sfcnand_write_oob(struct mtd_info *mtd, loff_t addr, struct m
 	struct flash_address flash_address;
 	int32_t ret;
 
+	if (boot_protected(addr)) {
+		return -EROFS;
+	}
 	mutex_lock(&flash->lock);
 
 	if (ops->datbuf) {
@@ -1527,6 +1549,111 @@ static const struct attribute_group nand_bbm_attr_group = {
 	.attrs = nand_bbm_attrs,
 };
 
+/*
+ * Bootloader write protection, on chips with boot_protect.
+ *
+ * At probe, when the first partition is "uboot", starts at 0 and is as big as
+ * the boot_protect_blocks the chip can guard, the protection register gets
+ * boot_protect: those blocks can no longer be programmed or erased, until the
+ * next power cycle (the bits are volatile; the chip powers up with the whole
+ * array guarded and the bootloader clears that). No status register protect
+ * (SRP) bits: software can always lift it again.
+ *
+ * In sysfs:
+ *   boot_protect   reads 1 (guarded) or 0; write 0 before writing the
+ *                  bootloader partition and 1 afterwards.
+ */
+static struct sfc_flash *bp_flash;
+
+static int boot_protect_set(struct sfc_flash *flash, bool on)
+{
+	struct ingenic_sfcnand_flashinfo *nand_info = flash->flash_info;
+	uint8_t want = on ? nand_info->param.boot_protect : 0;
+	uint8_t got = 0;
+	int ret;
+
+	mutex_lock(&flash->lock);
+	ret = ingenic_sfc_nand_set_feature(flash, SPINAND_ADDR_PROTECT, want);
+	if (!ret) {
+		ret = ingenic_sfc_nand_get_feature(flash, SPINAND_ADDR_PROTECT, &got);
+	}
+	if (!ret && got != want) {
+		dev_err(flash->dev, "boot_protect: the protection register reads 0x%02x, not 0x%02x\n", got, want);
+		ret = -EIO;
+	}
+	/* guard in software whenever the chip may be guarding */
+	if (on || !ret) {
+		WRITE_ONCE(boot_protect_end, on ? nand_info->param.boot_protect_blocks * flash->mtd.erasesize : 0);
+	}
+	mutex_unlock(&flash->lock);
+	return ret;
+}
+
+static ssize_t boot_protect_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct sfc_flash *flash = bp_flash;
+	struct ingenic_sfcnand_flashinfo *nand_info = flash->flash_info;
+	uint8_t reg = 0;
+	int ret;
+
+	mutex_lock(&flash->lock);
+	ret = ingenic_sfc_nand_get_feature(flash, SPINAND_ADDR_PROTECT, &reg);
+	mutex_unlock(&flash->lock);
+	if (ret) {
+		return ret;
+	}
+	return sysfs_emit(buf, "%d\n", reg == nand_info->param.boot_protect);
+}
+
+static ssize_t boot_protect_store(struct device *dev, struct device_attribute *attr,
+                                  const char *buf, size_t count)
+{
+	bool on;
+	int ret = kstrtobool(buf, &on);
+
+	if (ret) {
+		return ret;
+	}
+	ret = boot_protect_set(bp_flash, on);
+	if (!ret) {
+		dev_info(bp_flash->dev, "boot_protect: bootloader blocks %s\n", on ? "write protected" : "writable");
+	}
+	return ret ? ret : count;
+}
+static DEVICE_ATTR(boot_protect, 0600, boot_protect_show, boot_protect_store);
+
+static void boot_protect_init(struct sfc_flash *flash)
+{
+	struct ingenic_sfcnand_flashinfo *nand_info = flash->flash_info;
+	uint64_t size = (uint64_t)nand_info->param.boot_protect_blocks * flash->mtd.erasesize;
+	struct mtd_info *part;
+	bool match = false;
+
+	if (!nand_info->param.boot_protect) {
+		return;
+	}
+	part = get_mtd_device_nm("uboot");
+	if (!IS_ERR(part)) {
+		match = mtd_get_master(part) == &flash->mtd && mtd_get_master_ofs(part, 0) == 0 &&
+		        part->size == size;
+		put_mtd_device(part);
+	}
+	if (!match) {
+		dev_warn(flash->dev, "boot_protect: no uboot partition of %llu bytes at 0, left unprotected\n", size);
+		return;
+	}
+	bp_flash = flash;
+	if (boot_protect_set(flash, true)) {
+		dev_err(flash->dev, "boot_protect: the bootloader blocks could not be protected\n");
+	} else {
+		dev_info(flash->dev, "boot_protect: blocks 0 to %u (uboot) write protected\n",
+		         (unsigned int)nand_info->param.boot_protect_blocks - 1);
+	}
+	if (device_create_file(flash->dev, &dev_attr_boot_protect)) {
+		dev_warn(flash->dev, "boot_protect: sysfs attribute not created\n");
+	}
+}
+
 int ingenic_sfcnand_suspend(struct mtd_info *mtd)
 {
 	return 0;
@@ -1711,6 +1838,8 @@ int ingenic_sfc_nand_probe(struct sfc_flash *flash)
 		ret = -ENODEV;
 		goto free_all;
 	}
+
+	boot_protect_init(flash);
 
 	if (nand_info->param.bbm_lut_entries) {
 		bbm_flash = flash;

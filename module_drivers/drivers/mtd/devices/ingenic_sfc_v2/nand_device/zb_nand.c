@@ -43,6 +43,9 @@ static struct ingenic_sfcnand_base_param zb_param[ZB_DEVICES_NUM] = {
 		.need_quad = 1,
 		/* ZB35Q01C datasheet (v0.0, 2025-11-12), 3.7.1: 20 links */
 		.bbm_lut_entries = 20,
+		/* 3.8.1: TB=1 BP3..0=0010 locks blocks 0 to 3 (512 KiB) */
+		.boot_protect = 0x14,
+		.boot_protect_blocks = 4,
 	},
 
 };
