@@ -49,6 +49,13 @@ struct ingenic_sfcnand_base_param {
 	 */
 	uint8_t boot_protect;
 	uint8_t boot_protect_blocks;
+
+	/*
+	 * Feature register (B0h) bit 3 is BPL, the power lock down of the
+	 * protection register (GigaDevice M7), not Winbond's BUF: never set it,
+	 * or A0h is stuck until the next power cycle.
+	 */
+	uint8_t feature_bpl;
 };
 
 struct flash_address {

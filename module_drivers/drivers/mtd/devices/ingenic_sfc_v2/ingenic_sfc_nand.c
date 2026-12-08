@@ -647,6 +647,7 @@ static int ingenic_sfc_nand_get_feature(struct sfc_flash *flash, uint8_t addr, u
 
 static int32_t ingenic_sfc_nand_dev_init(struct sfc_flash *flash)
 {
+	struct ingenic_sfcnand_flashinfo *nand_info = flash->flash_info;
 	int32_t ret;
 	/*release protect*/
 	uint8_t feature = 0;
@@ -658,7 +659,13 @@ static int32_t ingenic_sfc_nand_dev_init(struct sfc_flash *flash)
 		goto exit;
 	}
 
-	feature |= (1 << 4) | (1 << 3) | (1 << 0);
+	/* ECC on, quad on, and bit 3 (Winbond: BUF) unless it is BPL */
+	feature |= (1 << 4) | (1 << 0);
+	if (nand_info->param.feature_bpl) {
+		feature &= ~(1 << 3);	/* only a power cycle clears it once set */
+	} else {
+		feature |= 1 << 3;
+	}
 	if ((ret = ingenic_sfc_nand_set_feature(flash, SPINAND_ADDR_FEATURE, feature))) {
 		goto exit;
 	}
@@ -1552,12 +1559,13 @@ static const struct attribute_group nand_bbm_attr_group = {
 /*
  * Bootloader write protection, on chips with boot_protect.
  *
- * At probe, when the first partition is "uboot", starts at 0 and is as big as
- * the boot_protect_blocks the chip can guard, the protection register gets
- * boot_protect: those blocks can no longer be programmed or erased, until the
+ * At probe, when a partition "uboot" starts at 0 and holds the
+ * boot_protect_blocks the chip guards (all of it on the Zbit, block 0 alone on
+ * the GigaDevice M7), the protection register gets boot_protect: those blocks
+ * can no longer be programmed or erased, until the
  * next power cycle (the bits are volatile; the chip powers up with the whole
  * array guarded and the bootloader clears that). No status register protect
- * (SRP) bits: software can always lift it again.
+ * (SRP/BRWD/BPL) bits: software can always lift it again.
  *
  * In sysfs:
  *   boot_protect   reads 1 (guarded) or 0; write 0 before writing the
@@ -1635,11 +1643,11 @@ static void boot_protect_init(struct sfc_flash *flash)
 	part = get_mtd_device_nm("uboot");
 	if (!IS_ERR(part)) {
 		match = mtd_get_master(part) == &flash->mtd && mtd_get_master_ofs(part, 0) == 0 &&
-		        part->size == size;
+		        part->size >= size;
 		put_mtd_device(part);
 	}
 	if (!match) {
-		dev_warn(flash->dev, "boot_protect: no uboot partition of %llu bytes at 0, left unprotected\n", size);
+		dev_warn(flash->dev, "boot_protect: no uboot partition of at least %llu bytes at 0, left unprotected\n", size);
 		return;
 	}
 	bp_flash = flash;
@@ -1739,13 +1747,14 @@ int ingenic_sfc_nand_probe(struct sfc_flash *flash)
 	flash->create_cdt_table = nand_create_cdt_table;
 	flash->create_cdt_table(flash->sfc, flash->flash_info, DEFAULT_CDT);
 
-	if ((ret = ingenic_sfc_nand_dev_init(flash))) {
-		dev_err(flash->dev, "nand device init failed!\n");
+	/* the ID first: what B0h bit 3 means depends on the chip (dev_init) */
+	if ((ret = ingenic_sfc_nand_try_id(flash))) {
+		dev_err(flash->dev, "try device id failed\n");
 		goto free_dma_desc;
 	}
 
-	if ((ret = ingenic_sfc_nand_try_id(flash))) {
-		dev_err(flash->dev, "try device id failed\n");
+	if ((ret = ingenic_sfc_nand_dev_init(flash))) {
+		dev_err(flash->dev, "nand device init failed!\n");
 		goto free_dma_desc;
 	}
 

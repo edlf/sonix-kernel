@@ -290,6 +290,15 @@ static struct ingenic_sfcnand_base_param gd_param[GD_DEVICES_NUM] = {
 		.plane_select = 0,
 		.ecc_max = 0x8,
 		.need_quad = 1,
+		/*
+		 * GD5F2GM7 datasheet 12.5: CMP=1 BP2..0=110 locks block 0 alone
+		 * (SPL and the partition table); the next lower range, 1/64,
+		 * would reach into the kernel. No bad block look up table.
+		 */
+		.boot_protect = 0x32,
+		.boot_protect_blocks = 1,
+		/* B0h bit 3 is BPL */
+		.feature_bpl = 1,
 	},
 	[12] = {
 		/*GD5F1GM7UE*/
@@ -310,6 +319,15 @@ static struct ingenic_sfcnand_base_param gd_param[GD_DEVICES_NUM] = {
 		.plane_select = 0,
 		.ecc_max = 0x8,
 		.need_quad = 1,
+		/*
+		 * GD5F2GM7 datasheet 12.5: CMP=1 BP2..0=110 locks block 0 alone
+		 * (SPL and the partition table); the next lower range, 1/64,
+		 * would reach into the kernel. No bad block look up table.
+		 */
+		.boot_protect = 0x32,
+		.boot_protect_blocks = 1,
+		/* B0h bit 3 is BPL */
+		.feature_bpl = 1,
 	},
 	[13] = {
 		/*GD5F2GQ5UExxH*/
