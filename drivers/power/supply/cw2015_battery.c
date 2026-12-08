@@ -434,9 +434,18 @@ static int cw_hiby_init(struct cw_battery *cw_bat)
 		ret = cw_hiby_set_high_soc(cw_bat, CW2015_HIGH_SOC_FRESH, false);
 		if (ret)
 			return ret;
-	} else {
+	} else if ((high & CW2015_HIGH_SOC_MASK) >= CW2015_HIGH_SOC_MIN &&
+		   (high & CW2015_HIGH_SOC_MASK) <= 100) {
 		cw_bat->high_soc = high & CW2015_HIGH_SOC_MASK;
 		cw_bat->high_soc_short = !!(high & CW2015_HIGH_SOC_SHORT);
+	} else {
+		/*
+		 * Not a level this driver wrote (it writes 96 to 100 only): with
+		 * no profile in the device tree the byte is whatever the gauge
+		 * holds. No charger stop known.
+		 */
+		cw_bat->high_soc = 100;
+		cw_bat->high_soc_short = false;
 	}
 
 	ret = regmap_bulk_read(cw_bat->regmap, CW2015_REG_SOC, soc_reg, 2);

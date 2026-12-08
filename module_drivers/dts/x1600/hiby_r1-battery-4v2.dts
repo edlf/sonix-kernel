@@ -11,11 +11,22 @@
 };
 
 /*
+ * No battery profile for either gauge: both profiles in hiby_r1.dts are
+ * the stock 4.35 V cell's. The CW2015 runs on what it holds (nothing after
+ * the cell has been disconnected) and the AXP2101's gauge on its ROM model,
+ * whose level the driver does not report (capacity -1).
+ */
+&gauge {
+	/delete-property/ cellwise,battery-profile;
+};
+
+/*
  * The battery's thermistor on the AXP2101's TS pin, as in
  * hiby_axp2101_charger.dtsi: change these for a cell with another NTC or
  * other temperature limits.
  */
 &pmic {
+	/delete-property/ x-powers,battery-model;
 	/* REG50h: the TS pin a thermistor, current source always on, 50 uA */
 	x-powers,ts-pin-control = <0x0e>;
 	/* REG54h/55h: the TS voltages at which charging stops, cold and hot */

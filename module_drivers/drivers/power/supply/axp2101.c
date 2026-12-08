@@ -882,8 +882,8 @@ static int axp_bat_get_property(struct power_supply *psy, enum power_supply_prop
 			val->intval = -1;
 			return 0;
 		}
-		// The gauge without its battery model (nothing loads it here):
-		// no level.
+		// The gauge without its battery model (none in the device tree,
+		// or the load failed): no level from the ROM model.
 		if (axp_read(axp, AXP_GAUGE_CFG, buf, 1) < 0 || !(buf[0] & GAUGE_CFG_SRAM)) {
 			val->intval = -1;
 			return 0;
