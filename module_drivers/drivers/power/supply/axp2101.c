@@ -105,6 +105,7 @@
 #define AXP_STATUS1		0x00	// bit 5 VBUS good, bit 3 battery present
 #define AXP_STATUS2		0x01	// bits 6..5 current direction, 2..0 charging state
 #define AXP_CHIP_ID		0x03
+#define AXP_MARK		0x07	// data buffer byte, kept while the PMIC has power
 #define AXP_COMM_CFG		0x10	// bit 3 PWROK low restarts, bit 2 16 s power key off, bit 0 power off
 #define AXP_BATFET_CTRL		0x12
 #define AXP_IIN_LIM		0x16	// input current limit, bits 2..0
@@ -1086,9 +1087,40 @@ static ssize_t charge_held_show(struct device *dev, struct device_attribute *att
 }
 static DEVICE_ATTR_RO(charge_held);
 
+// "boot_mark": REG07h, one byte of the PMIC's data buffer. It keeps its value
+// across a restart for as long as the PMIC has power; the player marks there
+// whether the next start is its charging screen.
+static ssize_t boot_mark_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct axp2101 *axp = power_supply_get_drvdata(dev_get_drvdata(dev));
+	unsigned int val;
+	int ret;
+
+	ret = regmap_read(axp->regmap, AXP_MARK, &val);
+	if (ret)
+		return ret;
+	return sysfs_emit(buf, "%u\n", val);
+}
+
+static ssize_t boot_mark_store(struct device *dev, struct device_attribute *attr, const char *buf,
+			       size_t count)
+{
+	struct axp2101 *axp = power_supply_get_drvdata(dev_get_drvdata(dev));
+	u8 val;
+	int ret;
+
+	ret = kstrtou8(buf, 0, &val);
+	if (ret)
+		return ret;
+	ret = regmap_write(axp->regmap, AXP_MARK, val);
+	return ret ? ret : count;
+}
+static DEVICE_ATTR_RW(boot_mark);
+
 static struct attribute *axp2101_bat_attrs[] = {
 	&dev_attr_charger.attr,
 	&dev_attr_charge_held.attr,
+	&dev_attr_boot_mark.attr,
 	NULL,
 };
 ATTRIBUTE_GROUPS(axp2101_bat);
