@@ -112,6 +112,7 @@
 #define AXP_GAUGE_RESET		0x17	// bit 2 resets the fuel gauge
 #define AXP_MODULE_EN		0x18	// bit 1 charges the battery
 #define AXP_LOW_WARN		0x1a	// battery low warning levels: 7..4 level 2 (5 + N %), 3..0 level 1 (N %)
+#define AXP_PWRON_STATUS	0x20	// what powered the PMIC on: bit 0 the power key
 #define AXP_PWROFF_EN		0x22	// bit 2 powers off at die over-temperature
 #define AXP_VOFF		0x24	// power off voltage, 2.6 V + N * 0.1 V
 #define AXP_PWROK_SEQ		0x25	// bits 1..0 PWROK delay
@@ -120,6 +121,7 @@
 #define AXP_VBAT_H		0x34	// battery voltage, 14 bits, mV
 #define AXP_TS_H		0x36	// TS pin voltage, 14 bits
 #define AXP_TDIE_H		0x3c	// die temperature, 2 bytes
+#define AXP_IRQ_STATUS0		0x48	// 3 bytes, interrupt status
 #define AXP_TS_CTRL		0x50
 #define AXP_TS_VLTF_CHG		0x54	// TS cold threshold while charging
 #define AXP_TS_VHTF_CHG		0x55	// TS hot threshold while charging
@@ -1117,10 +1119,56 @@ static ssize_t boot_mark_store(struct device *dev, struct device_attribute *attr
 }
 static DEVICE_ATTR_RW(boot_mark);
 
+// "vbus_good": REG00h bit 5, read at once (usb/online follows it on the poll).
+static ssize_t vbus_good_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct axp2101 *axp = power_supply_get_drvdata(dev_get_drvdata(dev));
+	unsigned int val;
+	int ret;
+
+	ret = regmap_read(axp->regmap, AXP_STATUS1, &val);
+	if (ret)
+		return ret;
+	return sysfs_emit(buf, "%d\n", !!(val & BIT(5)));
+}
+static DEVICE_ATTR_RO(vbus_good);
+
+// "power_on_status": REG20h, what powered the PMIC on (bit 0 the power key).
+static ssize_t power_on_status_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct axp2101 *axp = power_supply_get_drvdata(dev_get_drvdata(dev));
+	unsigned int val;
+	int ret;
+
+	ret = regmap_read(axp->regmap, AXP_PWRON_STATUS, &val);
+	if (ret)
+		return ret;
+	return sysfs_emit(buf, "0x%02x\n", val);
+}
+static DEVICE_ATTR_RO(power_on_status);
+
+// "irq_status": REG48h to REG4Ah, the interrupt status, as it stands. Read
+// only: nothing here clears it.
+static ssize_t irq_status_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct axp2101 *axp = power_supply_get_drvdata(dev_get_drvdata(dev));
+	u8 irq[3];
+	int ret;
+
+	ret = axp_read(axp, AXP_IRQ_STATUS0, irq, sizeof(irq));
+	if (ret)
+		return ret;
+	return sysfs_emit(buf, "0x%02x 0x%02x 0x%02x\n", irq[0], irq[1], irq[2]);
+}
+static DEVICE_ATTR_RO(irq_status);
+
 static struct attribute *axp2101_bat_attrs[] = {
 	&dev_attr_charger.attr,
 	&dev_attr_charge_held.attr,
 	&dev_attr_boot_mark.attr,
+	&dev_attr_vbus_good.attr,
+	&dev_attr_power_on_status.attr,
+	&dev_attr_irq_status.attr,
 	NULL,
 };
 ATTRIBUTE_GROUPS(axp2101_bat);
