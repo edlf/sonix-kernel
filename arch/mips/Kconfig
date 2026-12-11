@@ -471,6 +471,7 @@ config MACH_XBURST
 	select XBURST_CPU_SCACHE
 	select BOARD_SCACHE
 	select HAVE_KERNEL_GZIP
+	select HAVE_KERNEL_ZSTD
 	select IRQ_MIPS_CPU
 	select USE_OF
 	select LIBFDT

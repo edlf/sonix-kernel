@@ -4,9 +4,18 @@
 # create a compressed zImage from the original vmlinux
 #
 
-targets		:= zImage vmlinuz vmlinux.bin.gz head.o misc.o piggy.o dummy.o
-
+ifdef CONFIG_KERNEL_ZSTD
+# the kernel's preboot zstd (lib/decompress_unzstd.c) and its helpers
+ZEXT		:= zst
+OBJS 		:= $(obj)/head.o $(obj)/unzstd.o $(obj)/string.o $(obj)/ashldi3.o \
+		   $(obj)/bswapsi.o $(obj)/bswapdi.o $(obj)/clz_ctz.o
+CFLAGS_unzstd.o	:= -D__DISABLE_EXPORTS
+else
+ZEXT		:= gz
 OBJS 		:= $(obj)/head.o $(obj)/misc.o
+endif
+
+targets		:= zImage vmlinuz vmlinux.bin.$(ZEXT) $(notdir $(OBJS)) piggy.o dummy.o
 
 ifdef CONFIG_LOADADDR
 LOADADDR=$(CONFIG_LOADADDR)
@@ -40,18 +49,25 @@ $(obj)/vmlinux.bin.gz: vmlinux
 	$(OBJCOPY) -O binary $(strip-flags) vmlinux $(obj)/vmlinux.bin
 	gzip -v9f $(obj)/vmlinux.bin
 
-$(obj)/head.o: $(obj)/head.S $(obj)/vmlinux.bin.gz vmlinux
+# -22 --ultra like arch/mips/boot/compressed (no size at the end: no appended DTB)
+$(obj)/vmlinux.bin.zst: vmlinux
+	rm -f $(obj)/vmlinux.bin.zst
+	$(OBJCOPY) -O binary $(strip-flags) vmlinux $(obj)/vmlinux.bin
+	$(ZSTD) -22 --ultra -q -c $(obj)/vmlinux.bin > $(obj)/vmlinux.bin.zst
+	rm -f $(obj)/vmlinux.bin
+
+$(obj)/head.o: $(obj)/head.S $(obj)/vmlinux.bin.$(ZEXT) vmlinux
 	echo $(CC)
 	$(CC) $(KBUILD_AFLAGS) $(a_flags) \
-	-DIMAGESIZE=$(shell sh $(FILESIZE) $(obj)/vmlinux.bin.gz) \
+	-DIMAGESIZE=$(shell sh $(FILESIZE) $(obj)/vmlinux.bin.$(ZEXT)) \
 	-DKERNEL_ENTRY=$(shell sh $(ENTRY) $(NM) vmlinux ) \
 	-DLOADADDR=$(LOADADDR) \
 	-I./include \
 	-c -o $(obj)/head.o $<
 
-$(obj)/vmlinuz: $(OBJS) $(src)/ld.script $(obj)/vmlinux.bin.gz $(obj)/dummy.o
+$(obj)/vmlinuz: $(OBJS) $(src)/ld.script $(obj)/vmlinux.bin.$(ZEXT) $(obj)/dummy.o
 	$(OBJCOPY) \
-		--add-section=.image=$(obj)/vmlinux.bin.gz \
+		--add-section=.image=$(obj)/vmlinux.bin.$(ZEXT) \
 		--set-section-flags=.image=contents,alloc,load,readonly,data \
 		$(obj)/dummy.o $(obj)/piggy.o
 	$(LD) $(LD_ARGS) -o $@ $(OBJS) $(obj)/piggy.o
