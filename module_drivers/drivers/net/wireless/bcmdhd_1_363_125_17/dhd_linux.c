@@ -63,7 +63,7 @@
 #include <linux/sched/signal.h>
 #endif
 #include <asm/uaccess.h>
-#include <asm/unaligned.h>
+#include <linux/unaligned.h>
 
 #include <epivers.h>
 #include <bcmutils.h>

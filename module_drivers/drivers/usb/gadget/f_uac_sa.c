@@ -58,7 +58,7 @@
 #include <linux/usb/audio-v2.h>
 #include <linux/usb/composite.h>
 #include <linux/vmalloc.h>
-#include <asm/unaligned.h>
+#include <linux/unaligned.h>
 
 #define UAC_SA_NAME		"uac_sa"
 #define UAC_SA_CLASS		"android_usb"
