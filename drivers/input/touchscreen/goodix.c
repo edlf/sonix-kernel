@@ -23,7 +23,7 @@
 #include <linux/acpi.h>
 #include <linux/of.h>
 #include <linux/fb.h>
-#include <linux/notifier.h>
+#include <linux/lcd.h>
 #include <linux/unaligned.h>
 #include "goodix.h"
 
@@ -1343,25 +1343,29 @@ static bool goodix_gesture_irq(struct goodix_ts_data *ts)
 	return true;
 }
 
-static int goodix_fb_notifier(struct notifier_block *nb, unsigned long event,
-			      void *data)
+/*
+ * Since 6.13 fb_blank() no longer runs the fb notifier chain; it calls
+ * set_power() of every LCD class device instead (LCD_POWER_OFF for
+ * FB_BLANK_POWERDOWN). A bare LCD device, with no hardware behind it, is
+ * how the driver hears of screen on and off now.
+ */
+static int goodix_blank_set_power(struct lcd_device *lcd, int power)
 {
-	struct goodix_ts_data *ts = container_of(nb, struct goodix_ts_data, fb_nb);
-	struct fb_event *evdata = data;
-	int blank;
+	struct goodix_ts_data *ts = lcd_get_data(lcd);
 
-	if (event != FB_EVENT_BLANK || !evdata || !evdata->data)
-		return NOTIFY_DONE;
-	blank = *(int *)evdata->data;
-	if (blank != FB_BLANK_UNBLANK && blank != FB_BLANK_POWERDOWN)
-		return NOTIFY_DONE;
+	if (power != LCD_POWER_ON && power != LCD_POWER_OFF)
+		return 0;
 
 	mutex_lock(&ts->gesture_lock);
-	ts->blanked = blank == FB_BLANK_POWERDOWN;
+	ts->blanked = power == LCD_POWER_OFF;
 	goodix_gesture_apply(ts);
 	mutex_unlock(&ts->gesture_lock);
-	return NOTIFY_OK;
+	return 0;
 }
+
+static const struct lcd_ops goodix_blank_ops = {
+	.set_power = goodix_blank_set_power,
+};
 
 static ssize_t gesture_sw_show(struct device *dev,
 			       struct device_attribute *attr, char *buf)
@@ -1394,13 +1398,6 @@ static const struct attribute_group goodix_gesture_group = {
 	.attrs = goodix_gesture_attrs,
 };
 
-static void goodix_gesture_remove(void *data)
-{
-	struct goodix_ts_data *ts = data;
-
-	fb_unregister_client(&ts->fb_nb);
-}
-
 static int goodix_gesture_init(struct goodix_ts_data *ts)
 {
 	struct device *dev = &ts->client->dev;
@@ -1412,13 +1409,10 @@ static int goodix_gesture_init(struct goodix_ts_data *ts)
 	mutex_init(&ts->gesture_lock);
 	device_init_wakeup(dev, true);
 
-	ts->fb_nb.notifier_call = goodix_fb_notifier;
-	error = fb_register_client(&ts->fb_nb);
-	if (error)
-		return error;
-	error = devm_add_action_or_reset(dev, goodix_gesture_remove, ts);
-	if (error)
-		return error;
+	ts->blank_lcd = devm_lcd_device_register(dev, "goodix-blank", dev, ts,
+						 &goodix_blank_ops);
+	if (IS_ERR(ts->blank_lcd))
+		return PTR_ERR(ts->blank_lcd);
 
 	return devm_device_add_group(dev, &goodix_gesture_group);
 }

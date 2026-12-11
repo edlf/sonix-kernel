@@ -111,7 +111,7 @@ struct goodix_ts_data {
 	bool powered_off;		/* blank without gesture wake: supply off */
 	bool doze_irq_wake;		/* suspended with the IRQ as wake source */
 	struct mutex gesture_lock;
-	struct notifier_block fb_nb;
+	struct lcd_device *blank_lcd;	/* screen on/off from fb_blank() */
 };
 
 int goodix_i2c_read(struct i2c_client *client, u16 reg, u8 *buf, int len);

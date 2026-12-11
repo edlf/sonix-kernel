@@ -618,20 +618,20 @@ static int hiby_panel_get_power(struct lcd_device *lcd)
 
 /*
  * The framebuffer powers the panel itself (hiby_panel_blank), so the lcd
- * class's FB_EVENT_BLANK notifier must not: it would come in the same chain
- * as the backlight's, in registration order, and the backlight (built in,
- * probed first) would light the panel during its ~300 ms power-up. The
- * lcd_power node still works through set_power.
+ * class's blank call (fb_blank() -> lcd_notify_blank_all(), after the
+ * backlight's) must not: the backlight would light the panel during its
+ * ~300 ms power-up. The lcd_power node still works through set_power.
  */
-static int hiby_panel_check_fb(struct lcd_device *lcd, struct fb_info *info)
+static bool hiby_panel_controls_device(struct lcd_device *lcd,
+				       struct device *display_dev)
 {
-	return 0;
+	return false;
 }
 
 static struct lcd_ops hiby_panel_lcd_ops = {
 	.set_power = hiby_panel_set_power,
 	.get_power = hiby_panel_get_power,
-	.check_fb = hiby_panel_check_fb,
+	.controls_device = hiby_panel_controls_device,
 };
 
 /* --- the Ingenic framebuffer side --------------------------------------- */

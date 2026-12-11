@@ -21,6 +21,7 @@
 
 #include <linux/delay.h>
 #include <linux/fb.h>
+#include <linux/lcd.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/input.h>
@@ -63,7 +64,7 @@ struct cst8xx {
 	struct gpio_desc *reset;
 	struct regulator *vdd;
 	struct work_struct resume_work;
-	struct notifier_block fb_notif;
+	struct lcd_device *blank_lcd;	/* screen on/off from fb_blank() */
 	struct mutex lock;		// asleep, and the power around it
 	bool asleep;
 	u8 chip_id;
@@ -224,29 +225,31 @@ static void cst8xx_resume_work(struct work_struct *work)
 	cst8xx_wake(container_of(work, struct cst8xx, resume_work));
 }
 
-static int cst8xx_fb_notify(struct notifier_block *nb, unsigned long event, void *data)
+/*
+ * fb_blank() calls set_power() of every LCD class device since 6.13, in place
+ * of the fb notifier chain: a bare LCD device tells the screen on and off.
+ */
+static int cst8xx_blank_set_power(struct lcd_device *lcd, int power)
 {
-	struct cst8xx *ts = container_of(nb, struct cst8xx, fb_notif);
-	struct fb_event *ev = data;
-	int blank;
+	struct cst8xx *ts = lcd_get_data(lcd);
 
-	if (event != FB_EVENT_BLANK || !ev->data)
-		return NOTIFY_DONE;
-	blank = *(int *)ev->data;
-	if (blank == FB_BLANK_UNBLANK) {
+	if (power == LCD_POWER_ON) {
 		schedule_work(&ts->resume_work);
-	} else if (blank == FB_BLANK_POWERDOWN) {
+	} else if (power == LCD_POWER_OFF) {
 		cancel_work_sync(&ts->resume_work);
 		cst8xx_sleep(ts);
 	}
-	return NOTIFY_OK;
+	return 0;
 }
 
-static void cst8xx_unregister_fb(void *data)
+static const struct lcd_ops cst8xx_blank_ops = {
+	.set_power = cst8xx_blank_set_power,
+};
+
+static void cst8xx_cancel_resume(void *data)
 {
 	struct cst8xx *ts = data;
 
-	fb_unregister_client(&ts->fb_notif);
 	cancel_work_sync(&ts->resume_work);
 }
 
@@ -332,13 +335,15 @@ static int cst8xx_probe(struct i2c_client *client)
 	if (ret)
 		return dev_err_probe(dev, ret, "interrupt %d not taken\n", client->irq);
 
-	ts->fb_notif.notifier_call = cst8xx_fb_notify;
-	ret = fb_register_client(&ts->fb_notif);
+	ret = devm_add_action_or_reset(dev, cst8xx_cancel_resume, ts);
 	if (ret)
-		dev_warn(dev, "no fb notifier (%d): the panel stays on while blanked\n", ret);
-	else
-		ret = devm_add_action_or_reset(dev, cst8xx_unregister_fb, ts);
-	return ret;
+		return ret;
+	ts->blank_lcd = devm_lcd_device_register(dev, "cst8xx-blank", dev, ts,
+						 &cst8xx_blank_ops);
+	if (IS_ERR(ts->blank_lcd))
+		dev_warn(dev, "no blank hook (%ld): the panel stays on while blanked\n",
+			 PTR_ERR(ts->blank_lcd));
+	return 0;
 }
 
 static int cst8xx_suspend(struct device *dev)
