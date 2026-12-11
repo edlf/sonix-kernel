@@ -198,7 +198,7 @@ static unsigned int *cs43198_ctl_val(struct cs43198_dual *cs, int ctl, unsigned 
 
 static int cs43198_ctl_get(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *c = snd_soc_kcontrol_component(kcontrol);
+	struct snd_soc_component *c = snd_kcontrol_chip(kcontrol);
 	struct soc_mixer_control *mc = (struct soc_mixer_control *)kcontrol->private_value;
 	struct cs43198_dual *cs = snd_soc_component_get_drvdata(c);
 	unsigned int tmp;
@@ -211,7 +211,7 @@ static int cs43198_ctl_get(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_va
 
 static int cs43198_ctl_put(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *c = snd_soc_kcontrol_component(kcontrol);
+	struct snd_soc_component *c = snd_kcontrol_chip(kcontrol);
 	struct soc_mixer_control *mc = (struct soc_mixer_control *)kcontrol->private_value;
 	struct cs43198_dual *cs = snd_soc_component_get_drvdata(c);
 	long v = ucontrol->value.integer.value[0];

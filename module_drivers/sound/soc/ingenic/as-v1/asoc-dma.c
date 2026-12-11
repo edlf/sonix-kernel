@@ -1019,8 +1019,8 @@ static struct snd_soc_component_driver ingenic_pcm_platform_component = {
 	.prepare = ingenic_pcm_prepare,
 	.trigger = ingenic_pcm_trigger,
 	.pointer = ingenic_pcm_pointer,
-	.pcm_construct = ingenic_pcm_new,
-	.pcm_destruct = ingenic_pcm_free,
+	.pcm_new = ingenic_pcm_new,
+	.pcm_free = ingenic_pcm_free,
 };
 
 static void ingenic_pcm_release_dma_channel(struct ingenic_dma_pcm *ingenic_pcm)

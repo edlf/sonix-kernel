@@ -926,7 +926,7 @@ static void icodec_remove(struct snd_soc_component *component)
 static int icodec_controls_get(struct snd_kcontrol *kcontrol,
                                struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *component = snd_soc_kcontrol_component(kcontrol);
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct icodec *icodec = snd_soc_component_get_drvdata(component);
 
 	if (!strcmp(kcontrol->id.name, "HPOUTL AGAIN")) {
@@ -966,7 +966,7 @@ static int icodec_controls_get(struct snd_kcontrol *kcontrol,
 static int icodec_controls_put(struct snd_kcontrol *kcontrol,
                                struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *component = snd_soc_kcontrol_component(kcontrol);
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
 	struct icodec *icodec = snd_soc_component_get_drvdata(component);
 
 	if (!strcmp(kcontrol->id.name, "Left ADC Digital Volume")) {

@@ -21,7 +21,7 @@ struct ingenic_clk_pll {
 
 #define to_clk_pll(_hw) container_of(_hw, struct ingenic_clk_pll, hw)
 
-static long ingenic_pll_round_rate(struct clk_hw *hw, unsigned long drate, unsigned long *prate)
+static long ingenic_pll_round_rate(struct clk_hw *hw, unsigned long drate)
 {
 	struct ingenic_clk_pll *pll = to_clk_pll(hw);
 	const struct ingenic_pll_rate_table *rate_table = pll->rate_table;
@@ -35,6 +35,12 @@ static long ingenic_pll_round_rate(struct clk_hw *hw, unsigned long drate, unsig
 
 	return rate_table[i - 1].rate;
 
+}
+
+static int ingenic_pll_determine_rate(struct clk_hw *hw, struct clk_rate_request *req)
+{
+	req->rate = ingenic_pll_round_rate(hw, req->rate);
+	return 0;
 }
 
 static unsigned long ingenic_v2_pll_recalc_rate(struct clk_hw *hw, unsigned long parent_rate)
@@ -96,7 +102,7 @@ static int ingenic_v2_pll_set_rate(struct clk_hw *hw, unsigned long drate, unsig
 
 static const struct clk_ops ingenic_v2_pll_clk_ops = {
 	.recalc_rate = ingenic_v2_pll_recalc_rate,
-	.round_rate = ingenic_pll_round_rate,
+	.determine_rate = ingenic_pll_determine_rate,
 	.set_rate = ingenic_v2_pll_set_rate,
 };
 

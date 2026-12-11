@@ -49,7 +49,7 @@ static LIST_HEAD(dsim_ddi_list);
 
 static DEFINE_MUTEX(mipi_dsim_lock);
 
-static DEFINE_MUTEX(dsi_lock);
+static __maybe_unused DEFINE_MUTEX(dsi_lock);
 
 static int jz_dsi_video_cfg(struct dsi_device *dsi)
 {
