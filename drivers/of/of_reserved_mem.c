@@ -160,6 +160,11 @@ static int __init early_init_dt_reserve_memory(phys_addr_t base,
 /*
  * __reserved_mem_reserve_reg() - reserve all memory described in 'reg' property
  */
+__weak unsigned int __init arch_get_ddr_size(void)
+{
+	return 0;
+}
+
 static int __init __reserved_mem_reserve_reg(unsigned long node,
 					     const char *uname)
 {
@@ -169,7 +174,21 @@ static int __init __reserved_mem_reserve_reg(unsigned long node,
 	const __be32 *prop;
 	bool nomap, default_cma;
 
-	prop = of_get_flat_dt_prop(node, "reg", &len);
+	prop = NULL;
+	{
+		/* Ingenic: "reg-<N>M" by DDR size (reserved memory only in the low 256M), else "reg" */
+		char reg_name[16];
+		unsigned int ddr_size = min(arch_get_ddr_size(), 256u);
+
+		if (ddr_size) {
+			snprintf(reg_name, sizeof(reg_name), "reg-%uM", ddr_size);
+			prop = of_get_flat_dt_prop(node, reg_name, &len);
+			if (!prop)
+				pr_info("%s not found!\n", reg_name);
+		}
+	}
+	if (!prop)
+		prop = of_get_flat_dt_prop(node, "reg", &len);
 	if (!prop)
 		return -ENOENT;
 

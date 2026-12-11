@@ -342,6 +342,24 @@ int mips_elf_read_implies_exec(void *elf_ex, int exstack)
 	 * Set READ_IMPLIES_EXEC only on non-NX systems that
 	 * do not request a specific state via PT_GNU_STACK.
 	 */
-	return (!cpu_has_rixi && exstack == EXSTACK_DEFAULT);
+	/*
+	  对于一些旧的不规范的或者体系结构
+	如果一个也中被标记为可读（R)权限，同时隐式的被标记为可执行权限。
+	- EXSTACK_DEFAULT, 应该返回1.
+	- EXSTACK_DISABLE_X，&& cpu_has_rixi 应该返回0.
+	- EXSTACK_ENABLE_X， 应该返回1.
+	*/
+	if(exstack != EXSTACK_DISABLE_X) {
+		/*应用程序没有明确标记进展栈上可执行，则应该标记为可执行*/
+		return 1;
+	}
+
+	if(!cpu_has_rixi) {
+		return 1;
+	}
+
+	return 0;
+
+	/*return (!cpu_has_rixi && exstack == EXSTACK_DEFAULT);*/
 }
 EXPORT_SYMBOL(mips_elf_read_implies_exec);

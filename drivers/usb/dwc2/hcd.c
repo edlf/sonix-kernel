@@ -133,16 +133,28 @@ static void dwc2_gusbcfg_init(struct dwc2_hsotg *hsotg)
 
 static int dwc2_vbus_supply_init(struct dwc2_hsotg *hsotg)
 {
-	if (hsotg->vbus_supply)
-		return regulator_enable(hsotg->vbus_supply);
+	if (!hsotg->vbus_supply_enabled) {
+		hsotg->vbus_supply_enabled = 1;
+
+		usb_phy_vbus_on(hsotg->uphy);
+
+		if (hsotg->vbus_supply)
+			return regulator_enable(hsotg->vbus_supply);
+	}
 
 	return 0;
 }
 
 static int dwc2_vbus_supply_exit(struct dwc2_hsotg *hsotg)
 {
-	if (hsotg->vbus_supply)
-		return regulator_disable(hsotg->vbus_supply);
+	if (hsotg->vbus_supply_enabled) {
+		hsotg->vbus_supply_enabled = 0;
+
+		if (hsotg->vbus_supply)
+			return regulator_disable(hsotg->vbus_supply);
+
+		usb_phy_vbus_off(hsotg->uphy);
+	}
 
 	return 0;
 }
@@ -2144,9 +2156,6 @@ static void dwc2_core_host_init(struct dwc2_hsotg *hsotg)
 	usbcfg |= GUSBCFG_TOUTCAL(7);
 	dwc2_writel(hsotg, usbcfg, GUSBCFG);
 
-	/* Restart the Phy Clock */
-	dwc2_writel(hsotg, 0, PCGCTL);
-
 	/* Initialize Host Configuration Register */
 	dwc2_init_fs_ls_pclk_sel(hsotg);
 	if (hsotg->params.speed == DWC2_SPEED_PARAM_FULL ||
@@ -3215,6 +3224,8 @@ host:
 
 		spin_lock_irqsave(&hsotg->lock, flags);
 		dwc2_hsotg_disconnect(hsotg);
+		call_gadget_vbus_draw(hsotg, 0);
+		call_gadget_set_state(hsotg, USB_STATE_NOTATTACHED);
 		spin_unlock_irqrestore(&hsotg->lock, flags);
 
 		hsotg->op_state = OTG_STATE_A_HOST;
@@ -3227,7 +3238,7 @@ host:
 
 static void dwc2_wakeup_detected(struct timer_list *t)
 {
-	struct dwc2_hsotg *hsotg = timer_container_of(hsotg, t, wkp_timer);
+	struct dwc2_hsotg *hsotg = from_timer(hsotg, t, wkp_timer);
 	u32 hprt0;
 
 	dev_dbg(hsotg->dev, "%s()\n", __func__);
@@ -3271,7 +3282,6 @@ static int dwc2_host_is_b_hnp_enabled(struct dwc2_hsotg *hsotg)
 int dwc2_port_suspend(struct dwc2_hsotg *hsotg, u16 windex)
 {
 	unsigned long flags;
-	u32 pcgctl;
 	u32 gotgctl;
 	int ret = 0;
 
@@ -3318,9 +3328,6 @@ int dwc2_port_suspend(struct dwc2_hsotg *hsotg, u16 windex)
 
 	/* For HNP the bus must be suspended for at least 200ms */
 	if (dwc2_host_is_b_hnp_enabled(hsotg)) {
-		pcgctl = dwc2_readl(hsotg, PCGCTL);
-		pcgctl &= ~PCGCTL_STOPPCLK;
-		dwc2_writel(hsotg, pcgctl, PCGCTL);
 
 		spin_unlock_irqrestore(&hsotg->lock, flags);
 
@@ -3387,7 +3394,6 @@ static int dwc2_hcd_hub_control(struct dwc2_hsotg *hsotg, u16 typereq,
 	u32 hprt0;
 	u32 port_status;
 	u32 speed;
-	u32 pcgctl;
 	u32 pwr;
 
 	switch (typereq) {
@@ -3672,12 +3678,6 @@ static int dwc2_hcd_hub_control(struct dwc2_hsotg *hsotg, u16 typereq,
 			if (hsotg->params.power_down ==
 			    DWC2_POWER_DOWN_PARAM_NONE && hsotg->bus_suspended)
 				dwc2_host_exit_clock_gating(hsotg, 0);
-
-			pcgctl = dwc2_readl(hsotg, PCGCTL);
-			pcgctl &= ~(PCGCTL_ENBL_SLEEP_GATING | PCGCTL_STOPPCLK);
-			dwc2_writel(hsotg, pcgctl, PCGCTL);
-			/* ??? Original driver does this */
-			dwc2_writel(hsotg, 0, PCGCTL);
 
 			hprt0 = dwc2_read_hprt0(hsotg);
 			pwr = hprt0 & HPRT0_PWR;
@@ -4347,6 +4347,18 @@ static int _dwc2_hcd_suspend(struct usb_hcd *hcd)
 
 	if (!(dwc2_read_hprt0(hsotg) & HPRT0_CONNSTS))
 		goto skip_power_saving;
+	/*
+		A connection is detected, but the port is not enabled.
+		This condition occurs when the USB device and USB host are
+		powered on at the same time, and the pull-up resistance of
+		the USB device is started earlier than the initialization of
+		the USB host. It will cause the drvvbus to be turned off and
+		the USB device to be powered off, thus preventing subsequent
+		usb device enumeration. Therefore, we skip the following
+		power-saving operation.
+	*/
+	if (!dwc2_host_port_is_enable(hsotg))
+		goto skip_power_saving;
 
 	switch (hsotg->params.power_down) {
 	case DWC2_POWER_DOWN_PARAM_PARTIAL:
@@ -4408,7 +4420,6 @@ static int _dwc2_hcd_resume(struct usb_hcd *hcd)
 {
 	struct dwc2_hsotg *hsotg = dwc2_hcd_to_hsotg(hcd);
 	unsigned long flags;
-	u32 hprt0;
 	int ret = 0;
 
 	spin_lock_irqsave(&hsotg->lock, flags);
@@ -4419,14 +4430,12 @@ static int _dwc2_hcd_resume(struct usb_hcd *hcd)
 	if (hsotg->lx_state != DWC2_L2)
 		goto unlock;
 
-	hprt0 = dwc2_read_hprt0(hsotg);
-
 	/*
-	 * Added port connection status checking which prevents exiting from
-	 * Partial Power Down mode from _dwc2_hcd_resume() if not in Partial
-	 * Power Down mode.
+	* if (dwc2_read_hprt0(hsotg) & HPRT0_CONNSTS) dont use.
+	* GOTGCTL_VBVALOEN is setting when external_vbus_detect mode, so dont use HPRT0_CONNSTS to judge Port Connect Status.
+	* use vbus_supply_enabled flag to judge Port Connect Status.
 	 */
-	if (hprt0 & HPRT0_CONNSTS) {
+	if (hsotg->vbus_supply_enabled) {
 		set_bit(HCD_FLAG_HW_ACCESSIBLE, &hcd->flags);
 		hsotg->lx_state = DWC2_L0;
 		goto unlock;
@@ -5475,49 +5484,6 @@ int dwc2_restore_host_registers(struct dwc2_hsotg *hsotg)
 	return 0;
 }
 
-int dwc2_host_backup_critical_registers(struct dwc2_hsotg *hsotg)
-{
-	int ret;
-
-	/* Backup all registers */
-	ret = dwc2_backup_global_registers(hsotg);
-	if (ret) {
-		dev_err(hsotg->dev, "%s: failed to backup global registers\n",
-			__func__);
-		return ret;
-	}
-
-	ret = dwc2_backup_host_registers(hsotg);
-	if (ret) {
-		dev_err(hsotg->dev, "%s: failed to backup host registers\n",
-			__func__);
-		return ret;
-	}
-
-	return 0;
-}
-
-int dwc2_host_restore_critical_registers(struct dwc2_hsotg *hsotg)
-{
-	int ret;
-
-	ret = dwc2_restore_global_registers(hsotg);
-	if (ret) {
-		dev_err(hsotg->dev, "%s: failed to restore registers\n",
-			__func__);
-		return ret;
-	}
-
-	ret = dwc2_restore_host_registers(hsotg);
-	if (ret) {
-		dev_err(hsotg->dev, "%s: failed to restore host registers\n",
-			__func__);
-		return ret;
-	}
-
-	return 0;
-}
-
 /**
  * dwc2_host_enter_hibernation() - Put controller in Hibernation.
  *
@@ -5528,14 +5494,22 @@ int dwc2_host_enter_hibernation(struct dwc2_hsotg *hsotg)
 	unsigned long flags;
 	int ret = 0;
 	u32 hprt0;
-	u32 pcgcctl;
 	u32 gusbcfg;
 	u32 gpwrdn;
 
 	dev_dbg(hsotg->dev, "Preparing host for hibernation\n");
-	ret = dwc2_host_backup_critical_registers(hsotg);
-	if (ret)
+	ret = dwc2_backup_global_registers(hsotg);
+	if (ret) {
+		dev_err(hsotg->dev, "%s: failed to backup global registers\n",
+			__func__);
 		return ret;
+	}
+	ret = dwc2_backup_host_registers(hsotg);
+	if (ret) {
+		dev_err(hsotg->dev, "%s: failed to backup host registers\n",
+			__func__);
+		return ret;
+	}
 
 	/* Enter USB Suspend Mode */
 	hprt0 = dwc2_readl(hsotg, HPRT0);
@@ -5557,16 +5531,6 @@ int dwc2_host_enter_hibernation(struct dwc2_hsotg *hsotg)
 	gusbcfg = dwc2_readl(hsotg, GUSBCFG);
 	if (gusbcfg & GUSBCFG_ULPI_UTMI_SEL) {
 		/* ULPI interface */
-		udelay(10);
-		gpwrdn = dwc2_readl(hsotg, GPWRDN);
-		gpwrdn |= GPWRDN_ULPI_LATCH_EN_DURING_HIB_ENTRY;
-		dwc2_writel(hsotg, gpwrdn, GPWRDN);
-		udelay(10);
-		/* Suspend the Phy Clock */
-		pcgcctl = dwc2_readl(hsotg, PCGCTL);
-		pcgcctl |= PCGCTL_STOPPCLK;
-		dwc2_writel(hsotg, pcgcctl, PCGCTL);
-		udelay(10);
 
 		gpwrdn = dwc2_readl(hsotg, GPWRDN);
 		gpwrdn |= GPWRDN_PMUACTV;
@@ -5577,11 +5541,6 @@ int dwc2_host_enter_hibernation(struct dwc2_hsotg *hsotg)
 		gpwrdn = dwc2_readl(hsotg, GPWRDN);
 		gpwrdn |= GPWRDN_PMUACTV;
 		dwc2_writel(hsotg, gpwrdn, GPWRDN);
-		udelay(10);
-
-		pcgcctl = dwc2_readl(hsotg, PCGCTL);
-		pcgcctl |= PCGCTL_STOPPCLK;
-		dwc2_writel(hsotg, pcgcctl, PCGCTL);
 		udelay(10);
 	}
 
@@ -5668,11 +5627,6 @@ int dwc2_host_exit_hibernation(struct dwc2_hsotg *hsotg, int rem_wakeup,
 	dwc2_writel(hsotg, gr->gusbcfg, GUSBCFG);
 	dwc2_writel(hsotg, hr->hcfg, HCFG);
 
-	/* Reset ULPI latch */
-	gpwrdn = dwc2_readl(hsotg, GPWRDN);
-	gpwrdn &= ~GPWRDN_ULPI_LATCH_EN_DURING_HIB_ENTRY;
-	dwc2_writel(hsotg, gpwrdn, GPWRDN);
-
 	/* De-assert Wakeup Logic */
 	if (!(rem_wakeup && hsotg->hw_params.snpsid >= DWC2_CORE_REV_4_30a)) {
 		gpwrdn = dwc2_readl(hsotg, GPWRDN);
@@ -5729,9 +5683,20 @@ int dwc2_host_exit_hibernation(struct dwc2_hsotg *hsotg, int rem_wakeup,
 	dwc2_writel(hsotg, 0xffffffff, GINTSTS);
 
 	/* Restore global registers */
-	ret = dwc2_host_restore_critical_registers(hsotg);
-	if (ret)
+	ret = dwc2_restore_global_registers(hsotg);
+	if (ret) {
+		dev_err(hsotg->dev, "%s: failed to restore registers\n",
+			__func__);
 		return ret;
+	}
+
+	/* Restore host registers */
+	ret = dwc2_restore_host_registers(hsotg);
+	if (ret) {
+		dev_err(hsotg->dev, "%s: failed to restore host registers\n",
+			__func__);
+		return ret;
+	}
 
 	if (rem_wakeup) {
 		dwc2_hcd_rem_wakeup(hsotg);
@@ -5781,7 +5746,6 @@ bool dwc2_host_can_poweroff_phy(struct dwc2_hsotg *dwc2)
  */
 int dwc2_host_enter_partial_power_down(struct dwc2_hsotg *hsotg)
 {
-	u32 pcgcctl;
 	u32 hprt0;
 	int ret = 0;
 
@@ -5798,29 +5762,25 @@ int dwc2_host_enter_partial_power_down(struct dwc2_hsotg *hsotg)
 		dev_warn(hsotg->dev, "Suspend wasn't generated\n");
 
 	/* Backup all registers */
-	ret = dwc2_host_backup_critical_registers(hsotg);
-	if (ret)
+	ret = dwc2_backup_global_registers(hsotg);
+	if (ret) {
+		dev_err(hsotg->dev, "%s: failed to backup global registers\n",
+			__func__);
 		return ret;
+	}
+
+	ret = dwc2_backup_host_registers(hsotg);
+	if (ret) {
+		dev_err(hsotg->dev, "%s: failed to backup host registers\n",
+			__func__);
+		return ret;
+	}
 
 	/*
 	 * Clear any pending interrupts since dwc2 will not be able to
 	 * clear them after entering partial_power_down.
 	 */
 	dwc2_writel(hsotg, 0xffffffff, GINTSTS);
-
-	/* Put the controller in low power state */
-	pcgcctl = dwc2_readl(hsotg, PCGCTL);
-
-	pcgcctl |= PCGCTL_PWRCLMP;
-	dwc2_writel(hsotg, pcgcctl, PCGCTL);
-	udelay(5);
-
-	pcgcctl |= PCGCTL_RSTPDWNMODULE;
-	dwc2_writel(hsotg, pcgcctl, PCGCTL);
-	udelay(5);
-
-	pcgcctl |= PCGCTL_STOPPCLK;
-	dwc2_writel(hsotg, pcgcctl, PCGCTL);
 
 	/* Set in_ppd flag to 1 as here core enters suspend. */
 	hsotg->in_ppd = 1;
@@ -5847,31 +5807,25 @@ int dwc2_host_enter_partial_power_down(struct dwc2_hsotg *hsotg)
 int dwc2_host_exit_partial_power_down(struct dwc2_hsotg *hsotg,
 				      int rem_wakeup, bool restore)
 {
-	u32 pcgcctl;
 	int ret = 0;
 	u32 hprt0;
 
 	dev_dbg(hsotg->dev, "Exiting host partial power down started.\n");
 
-	pcgcctl = dwc2_readl(hsotg, PCGCTL);
-	pcgcctl &= ~PCGCTL_STOPPCLK;
-	dwc2_writel(hsotg, pcgcctl, PCGCTL);
-	udelay(5);
-
-	pcgcctl = dwc2_readl(hsotg, PCGCTL);
-	pcgcctl &= ~PCGCTL_PWRCLMP;
-	dwc2_writel(hsotg, pcgcctl, PCGCTL);
-	udelay(5);
-
-	pcgcctl = dwc2_readl(hsotg, PCGCTL);
-	pcgcctl &= ~PCGCTL_RSTPDWNMODULE;
-	dwc2_writel(hsotg, pcgcctl, PCGCTL);
-
-	udelay(100);
 	if (restore) {
-		ret = dwc2_host_restore_critical_registers(hsotg);
-		if (ret)
+		ret = dwc2_restore_global_registers(hsotg);
+		if (ret) {
+			dev_err(hsotg->dev, "%s: failed to restore registers\n",
+				__func__);
 			return ret;
+		}
+
+		ret = dwc2_restore_host_registers(hsotg);
+		if (ret) {
+			dev_err(hsotg->dev, "%s: failed to restore host registers\n",
+				__func__);
+			return ret;
+		}
 	}
 
 	/* Drive resume signaling and exit suspend mode on the port. */
@@ -5919,7 +5873,6 @@ int dwc2_host_exit_partial_power_down(struct dwc2_hsotg *hsotg,
 void dwc2_host_enter_clock_gating(struct dwc2_hsotg *hsotg)
 {
 	u32 hprt0;
-	u32 pcgctl;
 
 	dev_dbg(hsotg->dev, "Entering host clock gating.\n");
 
@@ -5927,18 +5880,6 @@ void dwc2_host_enter_clock_gating(struct dwc2_hsotg *hsotg)
 	hprt0 = dwc2_read_hprt0(hsotg);
 	hprt0 |= HPRT0_SUSP;
 	dwc2_writel(hsotg, hprt0, HPRT0);
-
-	/* Set the Phy Clock bit as suspend is received. */
-	pcgctl = dwc2_readl(hsotg, PCGCTL);
-	pcgctl |= PCGCTL_STOPPCLK;
-	dwc2_writel(hsotg, pcgctl, PCGCTL);
-	udelay(5);
-
-	/* Set the Gate hclk as suspend is received. */
-	pcgctl = dwc2_readl(hsotg, PCGCTL);
-	pcgctl |= PCGCTL_GATEHCLK;
-	dwc2_writel(hsotg, pcgctl, PCGCTL);
-	udelay(5);
 
 	hsotg->bus_suspended = true;
 	hsotg->lx_state = DWC2_L2;
@@ -5955,21 +5896,8 @@ void dwc2_host_enter_clock_gating(struct dwc2_hsotg *hsotg)
 void dwc2_host_exit_clock_gating(struct dwc2_hsotg *hsotg, int rem_wakeup)
 {
 	u32 hprt0;
-	u32 pcgctl;
 
 	dev_dbg(hsotg->dev, "Exiting host clock gating.\n");
-
-	/* Clear the Gate hclk. */
-	pcgctl = dwc2_readl(hsotg, PCGCTL);
-	pcgctl &= ~PCGCTL_GATEHCLK;
-	dwc2_writel(hsotg, pcgctl, PCGCTL);
-	udelay(5);
-
-	/* Phy Clock bit. */
-	pcgctl = dwc2_readl(hsotg, PCGCTL);
-	pcgctl &= ~PCGCTL_STOPPCLK;
-	dwc2_writel(hsotg, pcgctl, PCGCTL);
-	udelay(5);
 
 	/* Drive resume signaling and exit suspend mode on the port. */
 	hprt0 = dwc2_read_hprt0(hsotg);

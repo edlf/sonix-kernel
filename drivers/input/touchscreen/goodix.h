@@ -103,6 +103,15 @@ struct goodix_ts_data {
 	u8 main_clk[GOODIX_MAIN_CLK_LEN];
 	int bak_ref_len;
 	u8 *bak_ref;
+	/* HiBy gesture wake ("hiby,gesture-wake"), see goodix.c */
+	bool gesture_wake;		/* the board has it */
+	bool gesture_sw;		/* switched on in sysfs */
+	bool blanked;			/* the framebuffer is powered down */
+	bool dozing;			/* the controller is in doze mode */
+	bool powered_off;		/* blank without gesture wake: supply off */
+	bool doze_irq_wake;		/* suspended with the IRQ as wake source */
+	struct mutex gesture_lock;
+	struct notifier_block fb_nb;
 };
 
 int goodix_i2c_read(struct i2c_client *client, u16 reg, u8 *buf, int len);

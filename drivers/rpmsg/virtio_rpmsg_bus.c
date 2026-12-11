@@ -748,8 +748,10 @@ static void rpmsg_recv_done(struct virtqueue *rvq)
 	dev_dbg(dev, "Received %u messages\n", msgs_received);
 
 	/* tell the remote processor we added another available rx buffer */
+#ifdef CONFIG_RPMSG_VIRTIO_NO_NEED_REPLY
 	if (msgs_received)
 		virtqueue_kick(vrp->rvq);
+#endif
 }
 
 /*
