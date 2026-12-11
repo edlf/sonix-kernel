@@ -10,6 +10,7 @@
  ******************************************************************************
  */
 
+#include <linux/fs_struct.h>
 #include "rwnx_msg_tx.h"
 #include "rwnx_mod_params.h"
 #include "reg_access.h"
@@ -1055,7 +1056,7 @@ int rwnx_send_rf_config_req(struct rwnx_hw *rwnx_hw, u8_l ofst, u8_l sel,
 #define FW_PATH_MAX_LEN_RF 200
 extern char aic_fw_path[FW_PATH_MAX_LEN_RF];
 
-int rwnx_rf_write_file(void *buf, int buf_len)
+static int rwnx_rf_write_file(void *buf, int buf_len)
 {
 	int sum = 0, len = 0;
 	char *path = NULL;
@@ -1076,7 +1077,14 @@ int rwnx_rf_write_file(void *buf, int buf_len)
 		       FW_RF_CALIB_FILE);
 	AICWFDBG(LOGINFO, "%s: path=%s\n", __func__, path);
 
+	/* init's filesystem context: since Linux 7.3 kthreads run in nullfs */
+#ifdef scoped_with_init_fs
+	scoped_with_init_fs() {
+		fp = filp_open(path, O_RDWR | O_CREAT, 0644);
+	}
+#else
 	fp = filp_open(path, O_RDWR | O_CREAT, 0644);
+#endif
 	if (IS_ERR(fp)) {
 		AICWFDBG(LOGINFO, "fp open fial\n");
 		__putname(path);
@@ -1091,7 +1099,7 @@ int rwnx_rf_write_file(void *buf, int buf_len)
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 	sum = kernel_write(fp, buf, buf_len, &pos);
-#else LINUX_VERSION_CODE >= KERNEL_VERSION(3, 9, 0)
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(3, 9, 0)
 	sum = kernel_write(fp, (char *)buf, buf_len, pos);
 #endif
 
@@ -1106,7 +1114,7 @@ int rwnx_rf_write_file(void *buf, int buf_len)
 	return 0;
 }
 
-int is_file_exist_rf(char *name)
+static int is_file_exist_rf(char *name)
 {
 	char *path = NULL;
 	struct file *fp = NULL;
@@ -1120,7 +1128,14 @@ int is_file_exist_rf(char *name)
 
 	len = snprintf(path, FW_PATH_MAX_LEN_RF, "%s/%s", aic_fw_path, name);
 
+	/* init's filesystem context: since Linux 7.3 kthreads run in nullfs */
+#ifdef scoped_with_init_fs
+	scoped_with_init_fs() {
+		fp = filp_open(path, O_RDONLY, 0);
+	}
+#else
 	fp = filp_open(path, O_RDONLY, 0);
+#endif
 	if (IS_ERR(fp)) {
 		__putname(path);
 		fp = NULL;
@@ -1217,7 +1232,14 @@ int rwnx_send_rf_calib_req(struct rwnx_hw *rwnx_hw,
 				return -2;
 			}
 
+			/* init's filesystem context: since Linux 7.3 kthreads run in nullfs */
+#ifdef scoped_with_init_fs
+			scoped_with_init_fs() {
+				fp = filp_open(path, O_RDONLY, 0);
+			}
+#else
 			fp = filp_open(path, O_RDONLY, 0);
+#endif
 			if (IS_ERR_OR_NULL(fp)) {
 				AICWFDBG(LOGERROR,
 					 "%s: %s file failed to open\n",

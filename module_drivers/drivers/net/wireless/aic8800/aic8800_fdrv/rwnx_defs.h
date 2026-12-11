@@ -659,14 +659,6 @@ enum rwnx_drv_connect_status {
 	RWNX_DRV_STATUS_ROAMING,
 };
 
-static const char *const s_conn_state[] = {
-    "RWNX_DRV_STATUS_DISCONNECTED",
-    "RWNX_DRV_STATUS_DISCONNECTING",
-    "RWNX_DRV_STATUS_CONNECTING",
-    "RWNX_DRV_STATUS_CONNECTED",
-    "RWNX_DRV_STATUS_ROAMING",
-};
-
 
 struct rwnx_hw {
 	struct rwnx_mod_params *mod_params;

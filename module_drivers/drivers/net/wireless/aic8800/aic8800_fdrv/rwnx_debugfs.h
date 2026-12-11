@@ -101,7 +101,7 @@ struct rwnx_sta;
 
 #define DEBUGFS_READ_FILE_OPS(name)                             \
 	DEBUGFS_READ_FUNC(name);                                    \
-static const struct file_operations rwnx_dbgfs_##name##_ops = { \
+static const struct file_operations __maybe_unused rwnx_dbgfs_##name##_ops = { \
 	.read   = rwnx_dbgfs_##name##_read,                         \
 	.open   = simple_open,                                      \
 	.llseek = generic_file_llseek,                              \
@@ -109,7 +109,7 @@ static const struct file_operations rwnx_dbgfs_##name##_ops = { \
 
 #define DEBUGFS_WRITE_FILE_OPS(name)                            \
 	DEBUGFS_WRITE_FUNC(name);                                   \
-static const struct file_operations rwnx_dbgfs_##name##_ops = { \
+static const struct file_operations __maybe_unused rwnx_dbgfs_##name##_ops = { \
 	.write  = rwnx_dbgfs_##name##_write,                        \
 	.open   = simple_open,                                      \
 	.llseek = generic_file_llseek,                              \
@@ -118,7 +118,7 @@ static const struct file_operations rwnx_dbgfs_##name##_ops = { \
 #define DEBUGFS_READ_WRITE_FILE_OPS(name)                       \
 	DEBUGFS_READ_FUNC(name);                                    \
 	DEBUGFS_WRITE_FUNC(name);                                   \
-static const struct file_operations rwnx_dbgfs_##name##_ops = { \
+static const struct file_operations __maybe_unused rwnx_dbgfs_##name##_ops = { \
 	.write  = rwnx_dbgfs_##name##_write,                        \
 	.read   = rwnx_dbgfs_##name##_read,                         \
 	.open   = simple_open,                                      \
@@ -130,7 +130,7 @@ static const struct file_operations rwnx_dbgfs_##name##_ops = { \
 	DEBUGFS_WRITE_FUNC(name);                                       \
 	DEBUGFS_OPEN_FUNC(name);                                        \
 	DEBUGFS_RELEASE_FUNC(name);                                     \
-static const struct file_operations rwnx_dbgfs_##name##_ops = {     \
+static const struct file_operations __maybe_unused rwnx_dbgfs_##name##_ops = { \
 	.write   = rwnx_dbgfs_##name##_write,                           \
 	.read    = rwnx_dbgfs_##name##_read,                            \
 	.open    = rwnx_dbgfs_##name##_open,                            \

@@ -1233,7 +1233,14 @@ int is_file_exist(char *name)
 
 	len = snprintf(path, FW_PATH_MAX_LEN, "%s/%s", AICBSP_FW_PATH, name);
 
+	/* init's filesystem context: since Linux 7.3 kthreads run in nullfs */
+#ifdef scoped_with_init_fs
+	scoped_with_init_fs() {
+		fp = filp_open(path, O_RDONLY, 0);
+	}
+#else
 	fp = filp_open(path, O_RDONLY, 0);
+#endif
 	if (IS_ERR(fp)) {
 		__putname(path);
 		fp = NULL;
