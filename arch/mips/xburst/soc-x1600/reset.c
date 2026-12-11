@@ -58,6 +58,10 @@
 #define BOOTLOADER_SIGNATURE (0x000666)
 #define UNMSAK_SIGNATURE    (0x7c0000)//do not use these bits
 
+/* CPM_CPSPPR: the scratchpad's write lock (U-Boot's x1600/reset.c) */
+#define CPSPPR_UNLOCK		0x5a5a
+#define CPSPPR_LOCK		0xa5a5
+
 static void wdt_start_count(int msecs)
 {
 	int time = JZ_EXTAL_RTC / 64 * msecs / 1000;
@@ -161,17 +165,30 @@ void jz_wdt_restart(char *command)
 		signature = BOOTLOADER_SIGNATURE;
 
 	if (signature) {
-		while (cpm_inl(CPM_CPSPR) != signature) {
-			printk("set boot signature %#x\n", signature);
-			cpm_outl(0x5a5a, CPM_CPSPPR);
-			cpm_outl(signature, CPM_CPSPR);
-			cpm_outl(0x0, CPM_CPSPPR);
+		/*
+		 * The scratchpad takes a write only some time after it is
+		 * unlocked (U-Boot waits 100 us, the SDK's settling delay):
+		 * written at once, the write could be lost every time, and
+		 * the old unbounded loop here never reset the player
+		 * ("reboot bootloader" hung, backlight off). A request that
+		 * does not stick is given up: a normal reboot then.
+		 */
+		int tries = 0;
+
+		while (cpm_inl(CPM_CPSPR) != signature && tries < 20) {
+			cpm_outl(CPSPPR_UNLOCK, CPM_CPSPPR);
 			udelay(100);
+			cpm_outl(signature, CPM_CPSPR);
+			cpm_outl(CPSPPR_LOCK, CPM_CPSPPR);
+			tries++;
 		}
+		pr_emerg("boot signature %#x: %s after %d write(s)\n", signature,
+			 cpm_inl(CPM_CPSPR) == signature ? "set" : "NOT set", tries);
 	} else {
-		cpm_outl(0x5a5a, CPM_CPSPPR);
+		cpm_outl(CPSPPR_UNLOCK, CPM_CPSPPR);
+		udelay(100);
 		cpm_outl(REBOOT_SIGNATURE, CPM_CPSPR);
-		cpm_outl(0x0, CPM_CPSPPR);
+		cpm_outl(CPSPPR_LOCK, CPM_CPSPPR);
 	}
 
 	wdt_start_count(4);
