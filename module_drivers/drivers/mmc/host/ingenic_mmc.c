@@ -1763,7 +1763,7 @@ err_clk_get_rate:
 	return ret;
 }
 
-static void __exit mmc_ingenic_remove(struct platform_device *pdev)
+static void mmc_ingenic_remove(struct platform_device *pdev)
 {
 	struct ingenic_mmc_host *host = platform_get_drvdata(pdev);
 
