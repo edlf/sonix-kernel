@@ -39,34 +39,28 @@
 /**
  * MMC driver parameters
  */
-#define TIMEOUT_PERIOD      3000    /* msc operation timeout detect period */
-#define PIO_THRESHOLD       64  /* use pio mode if data length < PIO_THRESHOLD */
-#define CLK_RATE (CONFIG_EXTAL_CLOCK * 1000000)
+#define TIMEOUT_PERIOD	3000 /* msc operation timeout detect period */
+#define PIO_THRESHOLD	64 /* use pio mode if data length < PIO_THRESHOLD */
+#define CLK_RATE	(CONFIG_EXTAL_CLOCK * 1000000)
 #define CLK_CTRL
 
-#define ERROR_IFLG (                            \
-        IFLG_CRC_RES_ERR    |                   \
-        IFLG_CRC_READ_ERR   |                   \
-        IFLG_CRC_WRITE_ERR  |                   \
-        IFLG_TIMEOUT_RES    |                   \
-        IFLG_TIMEOUT_READ)
+#define ERROR_IFLG                                                   \
+	(IFLG_CRC_RES_ERR | IFLG_CRC_READ_ERR | IFLG_CRC_WRITE_ERR | \
+	 IFLG_TIMEOUT_RES | IFLG_TIMEOUT_READ)
 
 /*
  * Error status including CRC_READ_ERROR, CRC_WRITE_ERROR,
  * CRC_RES_ERR, TIME_OUT_RES, TIME_OUT_READ
  */
-#define ERROR_STAT      0x3f
+#define ERROR_STAT 0x3f
 
-#define ingenic_mmc_check_pending(host, event)      \
+#define ingenic_mmc_check_pending(host, event) \
 	test_and_clear_bit(event, &host->pending_events)
-#define ingenic_mmc_set_pending(host, event)            \
+#define ingenic_mmc_set_pending(host, event) \
 	set_bit(event, &host->pending_events)
-#define is_pio_mode(host)                       \
-	(host->flags & (1 << INGENIC_MMC_USE_PIO))
-#define enable_pio_mode(host)                   \
-	(host->flags |= (1 << INGENIC_MMC_USE_PIO))
-#define disable_pio_mode(host)                  \
-	(host->flags &= ~(1 << INGENIC_MMC_USE_PIO))
+#define is_pio_mode(host)	(host->flags & (1 << INGENIC_MMC_USE_PIO))
+#define enable_pio_mode(host)	(host->flags |= (1 << INGENIC_MMC_USE_PIO))
+#define disable_pio_mode(host)	(host->flags &= ~(1 << INGENIC_MMC_USE_PIO))
 
 static LIST_HEAD(manual_list);
 
@@ -75,52 +69,42 @@ static LIST_HEAD(manual_list);
 #ifndef IT_IS_USED_FOR_DEBUG
 static void ingenic_mmc_dump_reg(struct ingenic_mmc_host *host)
 {
-	dev_info(host->dev, "\nREG dump:\n"
-	         "\tCTRL2\t= 0x%08X\n"
-	         "\tSTAT\t= 0x%08X\n"
-	         "\tCLKRT\t= 0x%08X\n"
-	         "\tCMDAT\t= 0x%08X\n"
-	         "\tRESTO\t= 0x%08X\n"
-	         "\tRDTO\t= 0x%08X\n"
-	         "\tBLKLEN\t= 0x%08X\n"
-	         "\tNOB\t= 0x%08X\n"
-	         "\tSNOB\t= 0x%08X\n"
-	         "\tIMASK\t= 0x%08X\n"
-	         "\tIFLG\t= 0x%08X\n"
-	         "\tCMD\t= 0x%08X\n"
-	         "\tARG\t= 0x%08X\n"
-	         "\tRES\t= 0x%08X\n"
-	         "\tLPM\t= 0x%08X\n"
-	         "\tDMAC\t= 0x%08X\n"
-	         "\tDMANDA\t= 0x%08X\n"
-	         "\tDMADA\t= 0x%08X\n"
-	         "\tDMALEN\t= 0x%08X\n"
-	         "\tDMACMD\t= 0x%08X\n"
-	         "\tRTCNT\t= 0x%08X\n"
-	         "\tDEBUG\t= 0x%08X\n",
+	dev_info(host->dev,
+		 "\nREG dump:\n"
+		 "\tCTRL2\t= 0x%08X\n"
+		 "\tSTAT\t= 0x%08X\n"
+		 "\tCLKRT\t= 0x%08X\n"
+		 "\tCMDAT\t= 0x%08X\n"
+		 "\tRESTO\t= 0x%08X\n"
+		 "\tRDTO\t= 0x%08X\n"
+		 "\tBLKLEN\t= 0x%08X\n"
+		 "\tNOB\t= 0x%08X\n"
+		 "\tSNOB\t= 0x%08X\n"
+		 "\tIMASK\t= 0x%08X\n"
+		 "\tIFLG\t= 0x%08X\n"
+		 "\tCMD\t= 0x%08X\n"
+		 "\tARG\t= 0x%08X\n"
+		 "\tRES\t= 0x%08X\n"
+		 "\tLPM\t= 0x%08X\n"
+		 "\tDMAC\t= 0x%08X\n"
+		 "\tDMANDA\t= 0x%08X\n"
+		 "\tDMADA\t= 0x%08X\n"
+		 "\tDMALEN\t= 0x%08X\n"
+		 "\tDMACMD\t= 0x%08X\n"
+		 "\tRTCNT\t= 0x%08X\n"
+		 "\tDEBUG\t= 0x%08X\n",
 
-	         msc_readl(host, CTRL2),
-	         msc_readl(host, STAT),
-	         msc_readl(host, CLKRT),
-	         msc_readl(host, CMDAT),
-	         msc_readl(host, RESTO),
-	         msc_readl(host, RDTO),
-	         msc_readl(host, BLKLEN),
-	         msc_readl(host, NOB),
-	         msc_readl(host, SNOB),
-	         msc_readl(host, IMASK),
-	         msc_readl(host, IFLG),
-	         msc_readl(host, CMD),
-	         msc_readl(host, ARG),
-	         msc_readl(host, RES),
-	         msc_readl(host, LPM),
-	         msc_readl(host, DMAC),
-	         msc_readl(host, DMANDA),
-	         msc_readl(host, DMADA),
-	         msc_readl(host, DMALEN),
-	         msc_readl(host, DMACMD),
-	         msc_readl(host, RTCNT),
-	         msc_readl(host, DEBUG));
+		 msc_readl(host, CTRL2), msc_readl(host, STAT),
+		 msc_readl(host, CLKRT), msc_readl(host, CMDAT),
+		 msc_readl(host, RESTO), msc_readl(host, RDTO),
+		 msc_readl(host, BLKLEN), msc_readl(host, NOB),
+		 msc_readl(host, SNOB), msc_readl(host, IMASK),
+		 msc_readl(host, IFLG), msc_readl(host, CMD),
+		 msc_readl(host, ARG), msc_readl(host, RES),
+		 msc_readl(host, LPM), msc_readl(host, DMAC),
+		 msc_readl(host, DMANDA), msc_readl(host, DMADA),
+		 msc_readl(host, DMALEN), msc_readl(host, DMACMD),
+		 msc_readl(host, RTCNT), msc_readl(host, DEBUG));
 }
 #endif
 
@@ -129,7 +113,8 @@ static void ingenic_mmc_dump_reg(struct ingenic_mmc_host *host)
  *
  * These small function will be called frequently.
  */
-static inline void enable_msc_irq(struct ingenic_mmc_host *host, unsigned long bits)
+static inline void enable_msc_irq(struct ingenic_mmc_host *host,
+				  unsigned long bits)
 {
 	unsigned long imsk;
 
@@ -140,12 +125,14 @@ static inline void enable_msc_irq(struct ingenic_mmc_host *host, unsigned long b
 	spin_unlock_bh(&host->lock);
 }
 
-static inline void clear_msc_irq(struct ingenic_mmc_host *host, unsigned long bits)
+static inline void clear_msc_irq(struct ingenic_mmc_host *host,
+				 unsigned long bits)
 {
 	msc_writel(host, IFLG, bits);
 }
 
-static inline void disable_msc_irq(struct ingenic_mmc_host *host, unsigned long bits)
+static inline void disable_msc_irq(struct ingenic_mmc_host *host,
+				   unsigned long bits)
 {
 	unsigned long imsk;
 
@@ -167,14 +154,14 @@ static inline void ingenic_mmc_reset(struct ingenic_mmc_host *host)
 	vl &= ~CTRL_RESET;
 	msc_writel(host, CTRL, vl);
 
-	while ((msc_readl(host, STAT) & STAT_IS_RESETTING) && (--cnt));
+	while ((msc_readl(host, STAT) & STAT_IS_RESETTING) && (--cnt))
+		;
 	WARN_ON(!cnt);
 
-	if (host->pdata->sdio_clk) {
+	if (host->pdata->sdio_clk)
 		msc_writel(host, CTRL, CTRL_CLOCK_START);
-	} else {
+	else
 		msc_writel(host, LPM, LPM_LPM);
-	}
 
 	msc_writel(host, IMASK, 0xffffffff);
 	msc_writel(host, IFLG, 0xffffffff);
@@ -197,7 +184,8 @@ static inline int request_need_stop(struct mmc_request *mrq)
 {
 	return mrq->stop ? 1 : 0;
 }
-static inline void ingenic_mmc_clk_onoff(struct ingenic_mmc_host *host, unsigned int on)
+static inline void ingenic_mmc_clk_onoff(struct ingenic_mmc_host *host,
+					 unsigned int on)
 {
 	if (on) {
 		clk_prepare_enable(host->clk_cgu);
@@ -207,37 +195,42 @@ static inline void ingenic_mmc_clk_onoff(struct ingenic_mmc_host *host, unsigned
 		clk_disable_unprepare(host->clk_gate);
 	}
 }
-static inline int check_error_status(struct ingenic_mmc_host *host, unsigned int status)
+static inline int check_error_status(struct ingenic_mmc_host *host,
+				     unsigned int status)
 {
 	if (status & ERROR_STAT) {
 		dev_err(host->dev, "Error status->0x%08X: cmd=%d, state=%d\n",
-		        status, host->cmd->opcode, host->state);
+			status, host->cmd->opcode, host->state);
 		return -1;
 	}
 	return 0;
 }
 
-static int ingenic_mmc_polling_status(struct ingenic_mmc_host *host, unsigned int status)
+static int ingenic_mmc_polling_status(struct ingenic_mmc_host *host,
+				      unsigned int status)
 {
 	unsigned int cnt = 100 * 1000 * 1000;
-	while (!(msc_readl(host, STAT) & (status | ERROR_STAT))              \
-	       && test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags) && (--cnt));
+
+	while (!(msc_readl(host, STAT) & (status | ERROR_STAT)) &&
+	       test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags) && (--cnt))
+		;
 
 	if (unlikely(!cnt)) {
-		dev_err(host->dev, "polling status(0x%08X) time out, "
-		        "op=%d, status=0x%08X\n", status,
-		        host->cmd->opcode, msc_readl(host, STAT));
+		dev_err(host->dev,
+			"polling status(0x%08X) time out, op=%d, status=0x%08X\n",
+			status, host->cmd->opcode, msc_readl(host, STAT));
 		return -1;
 	}
 	if (unlikely(!test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags))) {
-		dev_err(host->dev, "card remove while polling"
-		        "status(0x%08X), op=%d\n", status, host->cmd->opcode);
+		dev_err(host->dev,
+			"card remove while pollingstatus(0x%08X), op=%d\n",
+			status, host->cmd->opcode);
 		return -1;
 	}
 	if (msc_readl(host, STAT) & ERROR_STAT) {
-		dev_err(host->dev, "polling status(0x%08X) error, "
-		        "op=%d, status=0x%08X\n", status,
-		        host->cmd->opcode, msc_readl(host, STAT));
+		dev_err(host->dev,
+			"polling status(0x%08X) error, op=%d, status=0x%08X\n",
+			status, host->cmd->opcode, msc_readl(host, STAT));
 		return -1;
 	}
 
@@ -254,18 +247,19 @@ static void send_stop_command(struct ingenic_mmc_host *host)
 	msc_writel(host, RESTO, 0xff);
 	msc_writel(host, CTRL, CTRL_START_OP);
 
-	if (ingenic_mmc_polling_status(host, STAT_END_CMD_RES)) {
+	if (ingenic_mmc_polling_status(host, STAT_END_CMD_RES))
 		stop_cmd->error = -EIO;
-	}
 }
-static void ingenic_mmc_command_done(struct ingenic_mmc_host *host, struct mmc_command *cmd)
+static void ingenic_mmc_command_done(struct ingenic_mmc_host *host,
+				     struct mmc_command *cmd)
 {
 	unsigned long res;
 
 	if ((host->cmdat & CMDAT_RESPONSE_MASK) == CMDAT_RESPONSE_R2) {
 		int i;
+
 		res = msc_readl(host, RES);
-		for (i = 0 ; i < 4 ; i++) {
+		for (i = 0; i < 4; i++) {
 			cmd->resp[i] = res << 24;
 			res = msc_readl(host, RES);
 			cmd->resp[i] |= res << 8;
@@ -295,8 +289,8 @@ static void ingenic_mmc_unmap_data(struct ingenic_mmc_host *host)
 	if (!host->dma_mapped || !data)
 		return;
 	dma_unmap_sg(host->dev, data->sg, data->sg_len,
-	             data->flags & MMC_DATA_WRITE
-	             ? DMA_TO_DEVICE : DMA_FROM_DEVICE);
+		     data->flags & MMC_DATA_WRITE ? DMA_TO_DEVICE :
+						    DMA_FROM_DEVICE);
 	host->dma_mapped = false;
 }
 
@@ -330,7 +324,8 @@ static void ingenic_mmc_data_done(struct ingenic_mmc_host *host)
  * The state machine is the manager of the mmc_request. It's triggered by
  * MSC interrupt and work in interrupt context.
  */
-static void ingenic_mmc_state_machine(struct ingenic_mmc_host *host, unsigned int status)
+static void ingenic_mmc_state_machine(struct ingenic_mmc_host *host,
+				      unsigned int status)
 {
 	struct mmc_request *mrq = host->mrq;
 	struct mmc_data *data = host->data;
@@ -345,14 +340,13 @@ start:
 		break;
 
 	case STATE_WAITING_RESP:
-		if (!ingenic_mmc_check_pending(host, EVENT_CMD_COMPLETE)) {
+		if (!ingenic_mmc_check_pending(host, EVENT_CMD_COMPLETE))
 			break;
-		}
 		if (unlikely(check_error_status(host, status) != 0)) {
 			host->state = STATE_ERROR;
-			clear_msc_irq(host, IFLG_CRC_RES_ERR
-			              | IFLG_TIMEOUT_RES
-			              | IFLG_END_CMD_RES);
+			clear_msc_irq(host, IFLG_CRC_RES_ERR |
+						    IFLG_TIMEOUT_RES |
+						    IFLG_END_CMD_RES);
 			goto start;
 		}
 		ingenic_mmc_command_done(host, mrq->cmd);
@@ -366,32 +360,34 @@ start:
 		break;
 
 	case STATE_WAITING_DATA:
-		if (!ingenic_mmc_check_pending(host, EVENT_DATA_COMPLETE)) {
+		if (!ingenic_mmc_check_pending(host, EVENT_DATA_COMPLETE))
 			break;
-		}
 		if (unlikely(check_error_status(host, status) != 0)) {
-			clear_msc_irq(host, IFLG_DATA_TRAN_DONE
-			              | IFLG_CRC_READ_ERR
-			              | IFLG_CRC_WRITE_ERR
-			              | IFLG_TIMEOUT_READ);
-			if (request_need_stop(host->mrq)) {
+			clear_msc_irq(host, IFLG_DATA_TRAN_DONE |
+						    IFLG_CRC_READ_ERR |
+						    IFLG_CRC_WRITE_ERR |
+						    IFLG_TIMEOUT_READ);
+			if (request_need_stop(host->mrq))
 				send_stop_command(host);
-			}
 			host->state = STATE_ERROR;
 			goto start;
 		}
 
 		if (request_need_stop(host->mrq)) {
-			if (likely(msc_readl(host, STAT) & STAT_AUTO_CMD12_DONE)) {
+			if (likely(msc_readl(host, STAT) &
+				   STAT_AUTO_CMD12_DONE)) {
 				disable_msc_irq(host, IMASK_AUTO_CMD12_DONE);
 				clear_msc_irq(host, IFLG_AUTO_CMD12_DONE);
 				host->state = STATE_IDLE;
 				ingenic_mmc_data_done(host);
 			} else {
 				enable_msc_irq(host, IMASK_AUTO_CMD12_DONE);
-				if (msc_readl(host, STAT) & STAT_AUTO_CMD12_DONE) {
-					disable_msc_irq(host, IMASK_AUTO_CMD12_DONE);
-					clear_msc_irq(host, IFLG_AUTO_CMD12_DONE);
+				if (msc_readl(host, STAT) &
+				    STAT_AUTO_CMD12_DONE) {
+					disable_msc_irq(host,
+							IMASK_AUTO_CMD12_DONE);
+					clear_msc_irq(host,
+						      IFLG_AUTO_CMD12_DONE);
 					host->state = STATE_IDLE;
 					ingenic_mmc_data_done(host);
 				} else {
@@ -405,17 +401,15 @@ start:
 		break;
 
 	case STATE_SENDING_STOP:
-		if (!ingenic_mmc_check_pending(host, EVENT_STOP_COMPLETE)) {
+		if (!ingenic_mmc_check_pending(host, EVENT_STOP_COMPLETE))
 			break;
-		}
 		host->state = STATE_IDLE;
 		ingenic_mmc_data_done(host);
 		break;
 
 	case STATE_ERROR:
-		if (host->state == STATE_WAITING_DATA) {
+		if (host->state == STATE_WAITING_DATA)
 			host->data->error = -1;
-		}
 		host->cmd->error = -1;
 
 		if (data) {
@@ -443,7 +437,7 @@ start:
 	pending = iflg & ~imask;
 	status = msc_readl(host, STAT);
 	dev_dbg(host->dev, "%s: iflg-0x%08X imask-0x%08X status-0x%08X\n",
-	        __func__, iflg, imask, status);
+		__func__, iflg, imask, status);
 
 	if (!pending) {
 		goto out;
@@ -453,17 +447,18 @@ start:
 	} else if (pending & ERROR_IFLG) {
 		unsigned int mask = ERROR_IFLG;
 
-		dev_dbg(host->dev, "%s: iflg-0x%08X imask-0x%08X status-0x%08X\n",
-		        __func__, iflg, imask, status);
+		dev_dbg(host->dev,
+			"%s: iflg-0x%08X imask-0x%08X status-0x%08X\n",
+			__func__, iflg, imask, status);
 
 		dev_dbg(host->dev, "err%d cmd%d iflg%08X status%08X\n",
-		        host->state, host->cmd ? host->cmd->opcode : -1, iflg, status);
+			host->state, host->cmd ? host->cmd->opcode : -1, iflg,
+			status);
 
-		if (host->state == STATE_WAITING_RESP) {
+		if (host->state == STATE_WAITING_RESP)
 			mask |= IMASK_END_CMD_RES;
-		} else if (host->state == STATE_WAITING_DATA) {
+		else if (host->state == STATE_WAITING_DATA)
 			mask |= IMASK_WR_ALL_DONE | IMASK_DMA_DATA_DONE;
-		}
 
 		clear_msc_irq(host, mask);
 		disable_msc_irq(host, mask);
@@ -473,8 +468,8 @@ start:
 		 * at 50mHz clk, but it disappear at 40mHz. In case of
 		 * it happens, we add retry here to try to fix the error.
 		 */
-		if ((host->cmd->opcode == 53)
-		    && (status & STAT_CRC_READ_ERROR)) {
+		if ((host->cmd->opcode == 53) &&
+		    (status & STAT_CRC_READ_ERROR)) {
 			dev_err(host->dev, "cmd53 crc error, retry.\n");
 			host->cmd->error = -1;
 			host->cmd->retries = 1;
@@ -490,22 +485,21 @@ start:
 
 	} else if (pending & IFLG_END_CMD_RES) {
 		ingenic_mmc_set_pending(host, EVENT_CMD_COMPLETE);
-		disable_msc_irq(host, IMASK_END_CMD_RES |       \
-		                IMASK_CRC_RES_ERR | IMASK_TIME_OUT_RES);
+		disable_msc_irq(host, IMASK_END_CMD_RES | IMASK_CRC_RES_ERR |
+					      IMASK_TIME_OUT_RES);
 		ingenic_mmc_state_machine(host, status);
 	} else if (pending & IFLG_WR_ALL_DONE) {
 		ingenic_mmc_set_pending(host, EVENT_DATA_COMPLETE);
-		clear_msc_irq(host, IFLG_WR_ALL_DONE
-		              | IFLG_DMAEND
-		              | IFLG_DATA_TRAN_DONE
-		              | IFLG_PRG_DONE);
+		clear_msc_irq(host, IFLG_WR_ALL_DONE | IFLG_DMAEND |
+					    IFLG_DATA_TRAN_DONE |
+					    IFLG_PRG_DONE);
 		disable_msc_irq(host, IMASK_WR_ALL_DONE | IMASK_CRC_WRITE_ERR);
 		ingenic_mmc_state_machine(host, status);
 
 	} else if (pending & IFLG_DMA_DATA_DONE) {
 		ingenic_mmc_set_pending(host, EVENT_DATA_COMPLETE);
 		clear_msc_irq(host, IFLG_DATA_TRAN_DONE | IFLG_DMAEND |
-		              IFLG_DMA_DATA_DONE);
+					    IFLG_DMA_DATA_DONE);
 		disable_msc_irq(host, IMASK_DMA_DATA_DONE | IMASK_CRC_READ_ERR);
 		ingenic_mmc_state_machine(host, status);
 	} else if (pending & IFLG_AUTO_CMD12_DONE) {
@@ -515,16 +509,16 @@ start:
 		ingenic_mmc_state_machine(host, status);
 
 	} else {
-		dev_warn(host->dev, "state-%d: Nothing happens?!\n", host->state);
+		dev_warn(host->dev, "state-%d: Nothing happens?!\n",
+			 host->state);
 	}
 
 	/*
 	 * Check if the status has already changed. If so, goto start so that
 	 * we can avoid an interrupt.
 	 */
-	if (status != msc_readl(host, STAT)) {
+	if (status != msc_readl(host, STAT))
 		goto start;
-	}
 
 out:
 	return IRQ_HANDLED;
@@ -544,15 +538,16 @@ static inline void sg_to_desc(struct scatterlist *sgentry, struct desc_hd *dhd)
 	dhd->dma_desc->dcmd = DMACMD_LINK;
 }
 
-static void ingenic_mmc_submit_dma(struct ingenic_mmc_host *host, struct mmc_data *data)
+static void ingenic_mmc_submit_dma(struct ingenic_mmc_host *host,
+				   struct mmc_data *data)
 {
 	int i = 0;
 	struct scatterlist *sgentry;
 	struct desc_hd *dhd = &(host->decshds[0]);
 
 	dma_map_sg(host->dev, data->sg, data->sg_len,
-	           data->flags & MMC_DATA_WRITE
-	           ? DMA_TO_DEVICE : DMA_FROM_DEVICE);
+		   data->flags & MMC_DATA_WRITE ? DMA_TO_DEVICE :
+						  DMA_FROM_DEVICE);
 
 	for_each_sg(data->sg, sgentry, data->sg_len, i) {
 		sg_to_desc(sgentry, dhd);
@@ -560,7 +555,8 @@ static void ingenic_mmc_submit_dma(struct ingenic_mmc_host *host, struct mmc_dat
 			if (unlikely(dhd->next == NULL)) {
 				dev_err(host->dev, "dhd->next == NULL\n");
 			} else {
-				dhd->dma_desc->nda = dhd->next->dma_desc_phys_addr;
+				dhd->dma_desc->nda =
+					dhd->next->dma_desc_phys_addr;
 				dhd = dhd->next;
 			}
 		}
@@ -582,7 +578,7 @@ static inline unsigned int get_incr(unsigned int dma_len)
 	 * BUG here!
 	 */
 	switch (dma_len) {
-#define _CASE(S,D) case S: incr = D; break
+#define _CASE(S, D) case S: incr = D; break
 		_CASE(1 ... 31, 0);
 		_CASE(32 ... 63, 1);
 	default:
@@ -597,23 +593,24 @@ static inline unsigned int get_incr(unsigned int dma_len)
 }
 
 /* #define PERFORMANCE_DMA */
-static inline void ingenic_mmc_dma_start(struct ingenic_mmc_host *host, struct mmc_data *data)
+static inline void ingenic_mmc_dma_start(struct ingenic_mmc_host *host,
+					 struct mmc_data *data)
 {
 	dma_addr_t dma_addr = sg_phys(data->sg);
 	unsigned int dma_len = sg_dma_len(data->sg);
 	unsigned int dmac;
 
 #ifdef PERFORMANCE_DMA
-	dmac = (get_incr(dma_len) << DMAC_INCR_SHF) | DMAC_DMAEN | DMAC_MODE_SEL;
+	dmac = (get_incr(dma_len) << DMAC_INCR_SHF) | DMAC_DMAEN |
+	       DMAC_MODE_SEL;
 #else
 	dmac = (get_incr(dma_len) << DMAC_INCR_SHF) | DMAC_DMAEN;
 #endif
 
 	if ((dma_addr & 0x3) || (dma_len & 0x3)) {
 		dmac |= DMAC_ALIGNEN;
-		if (dma_addr & 0x3) {
+		if (dma_addr & 0x3)
 			dmac |= (dma_addr % 4) << DMAC_AOFST_SHF;
-		}
 	}
 	msc_writel(host, DMANDA, host->decshds[0].dma_desc_phys_addr);
 	msc_writel(host, DMAC, dmac);
@@ -638,21 +635,22 @@ static int wait_cmd_response(struct ingenic_mmc_host *host)
 	return 0;
 }
 
-static void do_pio_read(struct ingenic_mmc_host *host,
-                        unsigned int *addr, unsigned int cnt)
+static void do_pio_read(struct ingenic_mmc_host *host, unsigned int *addr,
+			unsigned int cnt)
 {
 	int i = 0;
 	unsigned int status = 0;
 
 	for (i = 0; i < cnt / 4; i++) {
-		while (((status = msc_readl(host, STAT))
-		        & STAT_DATA_FIFO_EMPTY)
-		       && test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags));
+		while (((status = msc_readl(host, STAT)) &
+			STAT_DATA_FIFO_EMPTY) &&
+		       test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags))
+			;
 
 		if (!test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags)) {
 			host->data->error = -ENOMEDIUM;
 			dev_err(host->dev,
-			        "PIO mode: card remove while reading\n");
+				"PIO mode: card remove while reading\n");
 			return;
 		}
 		if (check_error_status(host, status)) {
@@ -677,21 +675,22 @@ static void do_pio_read(struct ingenic_mmc_host *host,
 	}
 }
 
-static void do_pio_write(struct ingenic_mmc_host *host,
-                         unsigned int *addr, unsigned int cnt)
+static void do_pio_write(struct ingenic_mmc_host *host, unsigned int *addr,
+			 unsigned int cnt)
 {
 	int i = 0;
 	unsigned int status = 0;
 
 	for (i = 0; i < (cnt / 4); i++) {
-		while (((status = msc_readl(host, STAT))
-		        & STAT_DATA_FIFO_FULL)
-		       && test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags));
+		while (((status = msc_readl(host, STAT)) &
+			STAT_DATA_FIFO_FULL) &&
+		       test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags))
+			;
 
 		if (!test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags)) {
 			host->data->error = -ENOMEDIUM;
 			dev_err(host->dev,
-			        "PIO mode: card remove while writing\n");
+				"PIO mode: card remove while writing\n");
 			break;
 		}
 		if (check_error_status(host, status)) {
@@ -708,49 +707,46 @@ static void do_pio_write(struct ingenic_mmc_host *host,
 		u32 data = 0;
 		u8 *p = (u8 *)addr;
 
-		for (i = 0; i < (cnt & 3); i++) {
+		for (i = 0; i < (cnt & 3); i++)
 			data |= *p++ << (8 * i);
-		}
 
 		msc_writel(host, TXFIFO, data);
 	}
 }
 
-static inline void pio_trans_start(struct ingenic_mmc_host *host, struct mmc_data *data)
+static inline void pio_trans_start(struct ingenic_mmc_host *host,
+				   struct mmc_data *data)
 {
 	unsigned int *addr = sg_virt(data->sg);
 	unsigned int cnt = sg_dma_len(data->sg);
 
-	if (data->flags & MMC_DATA_WRITE) {
+	if (data->flags & MMC_DATA_WRITE)
 		do_pio_write(host, addr, cnt);
-	} else {
+	else
 		do_pio_read(host, addr, cnt);
-	}
 }
 
 static void pio_trans_done(struct ingenic_mmc_host *host, struct mmc_data *data)
 {
-	if (data->error == 0) {
+	if (data->error == 0)
 		data->bytes_xfered = data->blocks * data->blksz;
-	} else {
+	else
 		data->bytes_xfered = 0;
-	}
 
 	if (host->mrq->stop) {
-		if (ingenic_mmc_polling_status(host, STAT_AUTO_CMD12_DONE) < 0) {
+		if (ingenic_mmc_polling_status(host, STAT_AUTO_CMD12_DONE) <
+		    0) {
 			data->error = -EIO;
 		}
 	}
 
 	if (data->flags & MMC_DATA_WRITE) {
-		if (ingenic_mmc_polling_status(host, STAT_PRG_DONE) < 0) {
+		if (ingenic_mmc_polling_status(host, STAT_PRG_DONE) < 0)
 			data->error = -EIO;
-		}
 		clear_msc_irq(host, IFLG_PRG_DONE);
 	} else {
-		if (ingenic_mmc_polling_status(host, STAT_DATA_TRAN_DONE) < 0) {
+		if (ingenic_mmc_polling_status(host, STAT_DATA_TRAN_DONE) < 0)
 			data->error = -EIO;
-		}
 		clear_msc_irq(host, IFLG_DATA_TRAN_DONE);
 	}
 }
@@ -760,7 +756,8 @@ static void pio_trans_done(struct ingenic_mmc_host *host, struct mmc_data *data)
 /*
  * Achieve mmc_request here.
  */
-static void ingenic_mmc_data_pre(struct ingenic_mmc_host *host, struct mmc_data *data)
+static void ingenic_mmc_data_pre(struct ingenic_mmc_host *host,
+				 struct mmc_data *data)
 {
 	unsigned int nob = data->blocks;
 	unsigned long cmdat, imsk;
@@ -777,9 +774,8 @@ static void ingenic_mmc_data_pre(struct ingenic_mmc_host *host, struct mmc_data 
 		imsk = IMASK_WR_ALL_DONE | IMASK_CRC_WRITE_ERR;
 	} else if (data->flags & MMC_DATA_READ) {
 		cmdat &= ~CMDAT_WRITE_READ;
-		imsk = IMASK_DMA_DATA_DONE
-		       | IMASK_TIME_OUT_READ
-		       | IMASK_CRC_READ_ERR;
+		imsk = IMASK_DMA_DATA_DONE | IMASK_TIME_OUT_READ |
+		       IMASK_CRC_READ_ERR;
 	} else {
 		dev_err(host->dev, "data direction confused\n");
 		BUG_ON(1);
@@ -793,39 +789,38 @@ static void ingenic_mmc_data_pre(struct ingenic_mmc_host *host, struct mmc_data 
 	}
 }
 
-static void ingenic_mmc_data_start(struct ingenic_mmc_host *host, struct mmc_data *data)
+static void ingenic_mmc_data_start(struct ingenic_mmc_host *host,
+				   struct mmc_data *data)
 {
 	if (is_pio_mode(host)) {
 		pio_trans_start(host, data);
 		pio_trans_done(host, data);
 		timer_delete_sync(&host->request_timer);
-		if (!(host->pdata->pio_mode)) {
+		if (!(host->pdata->pio_mode))
 			disable_pio_mode(host);
-		}
 		ingenic_mmc_request_done(host);
 	} else {
 		ingenic_mmc_dma_start(host, data);
 	}
 }
 
-static void ingenic_mmc_command_start(struct ingenic_mmc_host *host, struct mmc_command *cmd)
+static void ingenic_mmc_command_start(struct ingenic_mmc_host *host,
+				      struct mmc_command *cmd)
 {
 	unsigned long cmdat = 0;
 	unsigned long imsk;
 
-	if (cmd->flags & MMC_RSP_BUSY) {
+	if (cmd->flags & MMC_RSP_BUSY)
 		cmdat |= CMDAT_BUSY;
-	}
-	if (request_need_stop(host->mrq)) {
+	if (request_need_stop(host->mrq))
 		cmdat |= CMDAT_AUTO_CMD12;
-	}
 
 	switch (mmc_resp_type(cmd)) {
-#define _CASE(S,D) case MMC_RSP_##S: cmdat |= CMDAT_RESPONSE_##D; break
-		_CASE(R1, R1);  /* r1 = r5,r6,r7 */
+#define _CASE(S, D) case MMC_RSP_##S: cmdat |= CMDAT_RESPONSE_##D; break
+		_CASE(R1, R1); /* r1 = r5,r6,r7 */
 		_CASE(R1B, R1);
 		_CASE(R2, R2);
-		_CASE(R3, R3);  /* r3 = r4 */
+		_CASE(R3, R3); /* r3 = r4 */
 	default:
 		break;
 #undef _CASE
@@ -858,6 +853,7 @@ static void ingenic_mmc_command_start(struct ingenic_mmc_host *host, struct mmc_
 static void ingenic_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 {
 	struct ingenic_mmc_host *host = mmc_priv(mmc);
+
 	if (!test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags)) {
 		dev_vdbg(host->dev, "No card present\n");
 		mrq->cmd->error = -ENOMEDIUM;
@@ -879,16 +875,16 @@ static void ingenic_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 	host->cmd = mrq->cmd;
 	if (host->data)
 		dev_dbg(host->dev, "op:%d arg:0x%08X sz:%uk\n",
-		        host->cmd->opcode, host->cmd->arg,
-		        host->data->blocks >> 1);
+			host->cmd->opcode, host->cmd->arg,
+			host->data->blocks >> 1);
 	else {
 		dev_dbg(host->dev, "op:%d\n", host->cmd->opcode);
 	}
 
 	host->cmdat = host->cmdat_def;
 	if (host->data) {
-		if ((host->data->sg_len == 1)
-		    && (sg_dma_len(host->data->sg)) < PIO_THRESHOLD) {
+		if ((host->data->sg_len == 1) &&
+		    (sg_dma_len(host->data->sg)) < PIO_THRESHOLD) {
 			enable_pio_mode(host);
 		}
 
@@ -900,70 +896,69 @@ static void ingenic_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 	 * no action to complete the request.
 	 */
 	host->timeout_cnt = 0;
-	mod_timer(&host->request_timer, jiffies +
-	          msecs_to_jiffies(TIMEOUT_PERIOD));
+	mod_timer(&host->request_timer,
+		  jiffies + msecs_to_jiffies(TIMEOUT_PERIOD));
 	ingenic_mmc_command_start(host, host->cmd);
-	if (host->data) {
+	if (host->data)
 		ingenic_mmc_data_start(host, host->data);
-
-	}
-	if (unlikely(test_and_clear_bit(INGENIC_MMC_CARD_NEED_INIT, &host->flags))) {
+	if (unlikely(test_and_clear_bit(INGENIC_MMC_CARD_NEED_INIT,
+					&host->flags))) {
 		host->cmdat_def &= ~CMDAT_INIT;
 	}
 }
 
 static void ingenic_mmc_request_timeout(struct timer_list *t)
 {
-	struct ingenic_mmc_host *host = timer_container_of(host, t, request_timer);
+	struct ingenic_mmc_host *host =
+		timer_container_of(host, t, request_timer);
 	unsigned int status = msc_readl(host, STAT);
+
 	if (host->timeout_cnt++ < (3000 / TIMEOUT_PERIOD)) {
-		dev_warn(host->dev, "timeout %dms op:%d %s sz:%d state:%d "
-		         "STAT:0x%08X DMALEN:0x%08X blks:%d/%d clk:%s\n",
-		         host->timeout_cnt * TIMEOUT_PERIOD,
-		         host->cmd->opcode,
-		         host->data
-		         ? (host->data->flags & MMC_DATA_WRITE ? "w" : "r")
-		         : "",
-		         host->data ? host->data->blocks << 9 : 0,
-		         host->state,
-		         status,
-		         msc_readl(host, DMALEN),
-		         msc_readl(host, SNOB),
-		         msc_readl(host, NOB),
-		         __clk_is_enabled(host->clk_cgu) ? "enable" : "disable");
-		mod_timer(&host->request_timer, jiffies +
-		          msecs_to_jiffies(TIMEOUT_PERIOD));
+		dev_warn(host->dev,
+			 "timeout %dms op:%d %s sz:%d state:%d STAT:0x%08X DMALEN:0x%08X blks:%d/%d clk:%s\n",
+			 host->timeout_cnt * TIMEOUT_PERIOD, host->cmd->opcode,
+			 host->data ?
+				(host->data->flags & MMC_DATA_WRITE ? "w" : "r") :
+				"",
+			 host->data ? host->data->blocks << 9 : 0, host->state,
+			 status, msc_readl(host, DMALEN), msc_readl(host, SNOB),
+			 msc_readl(host, NOB),
+			 __clk_is_enabled(host->clk_cgu) ? "enable" : "disable");
+		mod_timer(&host->request_timer,
+			  jiffies + msecs_to_jiffies(TIMEOUT_PERIOD));
 		return;
 
 	} else if (host->timeout_cnt++ < (60000 / TIMEOUT_PERIOD)) {
-		mod_timer(&host->request_timer, jiffies +
-		          msecs_to_jiffies(TIMEOUT_PERIOD));
+		mod_timer(&host->request_timer,
+			  jiffies + msecs_to_jiffies(TIMEOUT_PERIOD));
 		return;
 	}
 
-	dev_err(host->dev, "request time out, op=%d arg=0x%08X, "
-	        "sz:%dB state=%d, status=0x%08X, pending=0x%08X, nr_desc=%d\n",
-	        host->cmd->opcode, host->cmd->arg,
-	        host->data ? host->data->blocks << 9 : -1,
-	        host->state, status, (u32)host->pending_events,
-	        host->data ? host->data->sg_len : 0);
+	dev_err(host->dev,
+		"request time out, op=%d arg=0x%08X, sz:%dB state=%d, status=0x%08X, pending=0x%08X, nr_desc=%d\n",
+		host->cmd->opcode, host->cmd->arg,
+		host->data ? host->data->blocks << 9 : -1, host->state, status,
+		(u32)host->pending_events, host->data ? host->data->sg_len : 0);
 	ingenic_mmc_dump_reg(host);
 
 	if (host->data) {
 		int i;
+
 		dev_err(host->dev, "Descriptor dump:\n");
 		for (i = 0; i < MAX_SEGS; i++) {
-			unsigned int *desc = (unsigned int *)host->decshds[i].dma_desc;
-			dev_err(host->dev, "\t%03d\t nda=%08X da=%08X len=%08X dcmd=%08X\n",
-			        i, *desc, *(desc + 1), *(desc + 2), *(desc + 3));
+			unsigned int *desc =
+				(unsigned int *)host->decshds[i].dma_desc;
+			dev_err(host->dev,
+				"\t%03d\t nda=%08X da=%08X len=%08X dcmd=%08X\n",
+				i, *desc, *(desc + 1), *(desc + 2),
+				*(desc + 3));
 		}
 		dev_err(host->dev, "\n");
 	}
 
 	if (host->mrq) {
-		if (request_need_stop(host->mrq)) {
+		if (request_need_stop(host->mrq))
 			send_stop_command(host);
-		}
 		host->cmd->error = -ENOMEDIUM;
 		host->state = STATE_IDLE;
 		ingenic_mmc_request_done(host);
@@ -987,9 +982,8 @@ static irqreturn_t ingenic_mmc_detect_handler(int irq, void *dev_id)
 
 static int get_pin_status(struct gpio_desc *gd)
 {
-	if (IS_ERR(gd)) {
+	if (IS_ERR(gd))
 		return PTR_ERR(gd);
-	}
 
 	/* logical value, so an active-low card detect reads 1 with a card in */
 	return gpiod_get_value(gd);
@@ -997,16 +991,16 @@ static int get_pin_status(struct gpio_desc *gd)
 
 static void set_pin_status(struct gpio_desc *gd, int enable)
 {
-	if (IS_ERR(gd)) {
+	if (IS_ERR(gd))
 		return;
-	}
 
 	gpiod_set_raw_value(gd, enable);
 }
 
 static void ingenic_mmc_detect(struct timer_list *t)
 {
-	struct ingenic_mmc_host *host = timer_container_of(host, t, detect_timer);
+	struct ingenic_mmc_host *host =
+		timer_container_of(host, t, detect_timer);
 	bool present;
 	bool present_old;
 	static int irq_disable_count;
@@ -1019,7 +1013,8 @@ static void ingenic_mmc_detect(struct timer_list *t)
 			dev_warn(host->dev, "rapidly remove\n");
 		} else
 			dev_notice(host->dev, "card %s, state=%d\n",
-			           present ? "inserted" : "removed", host->state);
+				   present ? "inserted" : "removed",
+				   host->state);
 
 		if (!present || present_old) {
 			clear_bit(INGENIC_MMC_CARD_PRESENT, &host->flags);
@@ -1054,9 +1049,8 @@ static void ingenic_mmc_detect(struct timer_list *t)
 			mmc_detect_change(host->mmc, msecs_to_jiffies(1000));
 		}
 
-		if (!test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags)) {
+		if (!test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags))
 			ingenic_mmc_clk_onoff(host, 0);
-		}
 	}
 
 	enable_irq(gpiod_to_irq(host->pdata->gpio->cd));
@@ -1077,11 +1071,9 @@ int ingenic_mmc_manual_detect(int index, int on)
 
 	list_for_each(pos, &manual_list) {
 		host = list_entry(pos, struct ingenic_mmc_host, list);
-		if (host->index == index) {
+		if (host->index == index)
 			break;
-		} else {
-			host = NULL;
-		}
+		host = NULL;
 	}
 
 	if (!host) {
@@ -1122,11 +1114,9 @@ int ingenic_mmc_clk_ctrl(int index, int on)
 #ifdef CLK_CTRL
 	list_for_each(pos, &manual_list) {
 		host = list_entry(pos, struct ingenic_mmc_host, list);
-		if (host->index == index) {
+		if (host->index == index)
 			break;
-		} else {
-			host = NULL;
-		}
+		host = NULL;
 	}
 
 	if (!host) {
@@ -1190,9 +1180,8 @@ static int ingenic_mmc_get_read_only(struct mmc_host *mmc)
 	int ret = 0;
 
 	dev_vdbg(host->dev, "get card ro\n");
-	if (host->pdata->gpio != NULL) {
+	if (host->pdata->gpio != NULL)
 		ret = get_pin_status(host->pdata->gpio->wp);
-	}
 
 	return ret < 0 ? 0 : ret;
 }
@@ -1203,14 +1192,13 @@ static int ingenic_mmc_get_card_detect(struct mmc_host *mmc)
 	int ret = -1;
 
 	dev_vdbg(host->dev, "get card present\n");
-	if ((host->pdata->removal == NONREMOVABLE)
-	    || (host->pdata->removal == MANUAL)) {
+	if ((host->pdata->removal == NONREMOVABLE) ||
+	    (host->pdata->removal == MANUAL)) {
 		return test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags);
 	}
 
-	if (host->pdata->gpio != NULL) {
+	if (host->pdata->gpio != NULL)
 		ret = get_pin_status(host->pdata->gpio->cd);
-	}
 
 	return ret < 0 ? 1 : ret;
 }
@@ -1246,11 +1234,10 @@ static void ingenic_mmc_set_ios(struct mmc_host *mmc, struct mmc_ios *ios)
 		unsigned int lpm = 0;
 
 		ingenic_mmc_clk_onoff(host, 0);
-		if (clk_want > 3000000) {
+		if (clk_want > 3000000)
 			clk_set_rate(host->clk_cgu, ios->clock);
-		} else {
+		else
 			clk_set_rate(host->clk_cgu, CLK_RATE);
-		}
 		/*clk_get_rate is permanently 24000000 on board_4785_fpga*/
 		clk_set = clk_get_rate(host->clk_cgu);
 
@@ -1260,33 +1247,29 @@ static void ingenic_mmc_set_ios(struct mmc_host *mmc, struct mmc_ios *ios)
 		}
 		/* discard this warning on board 4785 fpga */
 		if ((clk_want > 3000000) && clkrt) {
-			dev_err(host->dev, "CLKRT must be set to 0 "
-			        "when MSC works during normal r/w: "
-			        "ios->clock=%d clk_want=%d "
-			        "clk_set=%d clkrt=%X,\n",
-			        ios->clock, clk_want, clk_set, clkrt);
+			dev_err(host->dev,
+				"CLKRT must be set to 0 when MSC works during normal r/w: ios->clock=%d clk_want=%d clk_set=%d clkrt=%X,\n",
+				ios->clock, clk_want, clk_set, clkrt);
 			WARN_ON(1);
 		}
 
 		if (clkrt > 7) {
-			dev_err(host->dev, "invalid value of CLKRT: "
-			        "ios->clock=%d clk_want=%d "
-			        "clk_set=%d clkrt=%X,\n",
-			        ios->clock, clk_want, clk_set, clkrt);
+			dev_err(host->dev,
+				"invalid value of CLKRT: ios->clock=%d clk_want=%d clk_set=%d clkrt=%X,\n",
+				ios->clock, clk_want, clk_set, clkrt);
 			WARN_ON(1);
 			return;
 		}
 		if (!clkrt)
 			dev_vdbg(host->dev, "clk_want: %u, clk_set: %luHz\n",
-			         ios->clock, clk_get_rate(host->clk_cgu));
+				 ios->clock, clk_get_rate(host->clk_cgu));
 
 		ingenic_mmc_clk_onoff(host, 1);
 		msc_writel(host, CLKRT, clkrt);
 
 		/* sample immediately at clk rising edge */
-		if (clk_set > 25000000) {
+		if (clk_set > 25000000)
 			lpm = (0x2 << LPM_DRV_SEL_SHF);
-		}
 
 		if (host->pdata->sdio_clk) {
 			msc_writel(host, LPM, lpm);
@@ -1325,33 +1308,32 @@ static void ingenic_mmc_enable_sdio_irq(struct mmc_host *mmc, int enable)
 }
 
 static const struct mmc_host_ops ingenic_mmc_ops = {
-	.request        = ingenic_mmc_request,
-	.set_ios        = ingenic_mmc_set_ios,
-	.get_ro         = ingenic_mmc_get_read_only,
-	.get_cd         = ingenic_mmc_get_card_detect,
-	.enable_sdio_irq    = ingenic_mmc_enable_sdio_irq,
+	.request = ingenic_mmc_request,
+	.set_ios = ingenic_mmc_set_ios,
+	.get_ro = ingenic_mmc_get_read_only,
+	.get_cd = ingenic_mmc_get_card_detect,
+	.enable_sdio_irq = ingenic_mmc_enable_sdio_irq,
 };
 
 /*--------------------------End other mmc_ops------------------------------*/
 static ssize_t ingenic_mmc_present_show(struct device *dev,
-                                        struct device_attribute *attr,
-                                        char *buf)
+					struct device_attribute *attr,
+					char *buf)
 {
 	struct ingenic_mmc_host *host = dev_get_drvdata(dev);
 	ssize_t count = 0;
 
-	if (test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags)) {
+	if (test_bit(INGENIC_MMC_CARD_PRESENT, &host->flags))
 		count = sprintf(buf, "Y\n");
-	} else {
+	else
 		count = sprintf(buf, "N\n");
-	}
 
 	return count;
 }
 
 static ssize_t ingenic_mmc_present_store(struct device *dev,
-        struct device_attribute *attr,
-        const char *buf, size_t count)
+					 struct device_attribute *attr,
+					 const char *buf, size_t count)
 {
 	struct ingenic_mmc_pdata *pdata = dev->platform_data;
 	struct ingenic_mmc_host *host = dev_get_drvdata(dev);
@@ -1373,15 +1355,15 @@ static ssize_t ingenic_mmc_present_store(struct device *dev,
 		ingenic_mmc_reset(host);
 
 	} else {
-		dev_err(host->dev, "set present error, "
-		        "the argument can't be recognised\n");
+		dev_err(host->dev,
+			"set present error, the argument can't be recognised\n");
 	}
 
 	return count;
 }
 
-static DEVICE_ATTR(present, S_IWUSR | S_IRUSR,
-                   ingenic_mmc_present_show, ingenic_mmc_present_store);
+static DEVICE_ATTR(present, S_IWUSR | S_IRUSR, ingenic_mmc_present_show,
+		   ingenic_mmc_present_store);
 
 static struct attribute *ingenic_mmc_attributes[] = {
 	&dev_attr_present.attr,
@@ -1397,7 +1379,8 @@ static const struct attribute_group ingenic_mmc_attr_group = {
 /*
  * Platform driver and initialization.
  */
-static void __init ingenic_mmc_host_init(struct ingenic_mmc_host *host, struct mmc_host *mmc)
+static void __init ingenic_mmc_host_init(struct ingenic_mmc_host *host,
+					 struct mmc_host *mmc)
 {
 	struct ingenic_mmc_pdata *pdata = host->pdata;
 
@@ -1455,8 +1438,10 @@ static int __init ingenic_mmc_dma_init(struct ingenic_mmc_host *host)
 
 	for (i = 0; i < MAX_SEGS; ++i) {
 		struct desc_hd *dhd = &host->decshds[i];
+
 		dhd->dma_desc = next_desc;
-		dhd->dma_desc_phys_addr = CPHYSADDR((unsigned long)dhd->dma_desc);
+		dhd->dma_desc_phys_addr =
+			CPHYSADDR((unsigned long)dhd->dma_desc);
 		next_desc += 1;
 		dhd->next = dhd + 1;
 	}
@@ -1467,11 +1452,13 @@ static int __init ingenic_mmc_dma_init(struct ingenic_mmc_host *host)
 static int __init ingenic_mmc_msc_init(struct ingenic_mmc_host *host)
 {
 	ingenic_mmc_reset(host);
-	host->cmdat_def = CMDAT_RTRG_EQUALT_16 | CMDAT_TTRG_LESS_16 |   \
-	                  CMDAT_BUS_WIDTH_1BIT;
+	host->cmdat_def = CMDAT_RTRG_EQUALT_16 | CMDAT_TTRG_LESS_16 |
+			  CMDAT_BUS_WIDTH_1BIT;
 
 	return devm_request_threaded_irq(host->dev, host->irq, NULL,
-	                                 ingenic_mmc_thread_handle, IRQF_ONESHOT, dev_name(host->dev), host);
+					 ingenic_mmc_thread_handle,
+					 IRQF_ONESHOT, dev_name(host->dev),
+					 host);
 }
 
 static int __init ingenic_mmc_gpio_init(struct ingenic_mmc_host *host)
@@ -1479,28 +1466,32 @@ static int __init ingenic_mmc_gpio_init(struct ingenic_mmc_host *host)
 	struct card_gpio *card_gpio = host->pdata->gpio;
 	int ret = 0;
 
-	card_gpio->cd = devm_gpiod_get_optional(host->dev, "ingenic,cd", GPIOD_IN);
+	card_gpio->cd =
+		devm_gpiod_get_optional(host->dev, "ingenic,cd", GPIOD_IN);
 	if (IS_ERR(card_gpio->cd)) {
 		dev_err(host->dev, "get ingenic,cd failed with error %ld\n",
-		        PTR_ERR(card_gpio->cd));
+			PTR_ERR(card_gpio->cd));
 	}
 
-	card_gpio->wp = devm_gpiod_get_optional(host->dev, "ingenic,wp", GPIOD_IN);
+	card_gpio->wp =
+		devm_gpiod_get_optional(host->dev, "ingenic,wp", GPIOD_IN);
 	if (IS_ERR(card_gpio->wp)) {
 		dev_err(host->dev, "get ingenic,wp failed with error %ld\n",
-		        PTR_ERR(card_gpio->wp));
+			PTR_ERR(card_gpio->wp));
 	}
 
-	card_gpio->rst = devm_gpiod_get_optional(host->dev, "ingenic,rst", GPIOD_OUT_HIGH);
+	card_gpio->rst = devm_gpiod_get_optional(host->dev, "ingenic,rst",
+						 GPIOD_OUT_HIGH);
 	if (IS_ERR(card_gpio->rst)) {
 		dev_err(host->dev, "get ingenic,rst failed with error %ld\n",
-		        PTR_ERR(card_gpio->rst));
+			PTR_ERR(card_gpio->rst));
 	}
 
-	card_gpio->pwr = devm_gpiod_get_optional(host->dev, "ingenic,pwr", GPIOD_OUT_LOW);
+	card_gpio->pwr = devm_gpiod_get_optional(host->dev, "ingenic,pwr",
+						 GPIOD_OUT_LOW);
 	if (IS_ERR(card_gpio->pwr)) {
 		dev_err(host->dev, "get ingenic,pwr failed with error %ld\n",
-		        PTR_ERR(card_gpio->pwr));
+			PTR_ERR(card_gpio->pwr));
 	}
 
 	switch (host->pdata->removal) {
@@ -1509,13 +1500,15 @@ static int __init ingenic_mmc_gpio_init(struct ingenic_mmc_host *host)
 	case REMOVABLE:
 		if (card_gpio->cd) {
 			timer_setup(&host->detect_timer, ingenic_mmc_detect, 0);
-			ret = devm_request_irq(host->dev, gpiod_to_irq(card_gpio->cd),
-			                       ingenic_mmc_detect_handler,
-			                       IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING,
-			                       "mmc-insert-detect", host);
+			ret = devm_request_irq(
+				host->dev, gpiod_to_irq(card_gpio->cd),
+				ingenic_mmc_detect_handler,
+				IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING,
+				"mmc-insert-detect", host);
 			if (ret) {
-				dev_err(host->dev, "request detect irq-%d fail\n",
-				        gpiod_to_irq(card_gpio->cd));
+				dev_err(host->dev,
+					"request detect irq-%d fail\n",
+					gpiod_to_irq(card_gpio->cd));
 				break;
 			}
 
@@ -1524,9 +1517,9 @@ static int __init ingenic_mmc_gpio_init(struct ingenic_mmc_host *host)
 				mod_timer(&host->detect_timer, jiffies);
 			}
 		} else {
-			dev_err(host->dev, "card-detect pin must be valid "
-			        "when host->pdata->removal = 1, errno=%ld\n",
-			        PTR_ERR(card_gpio->cd));
+			dev_err(host->dev,
+				"card-detect pin must be valid when host->pdata->removal = 1, errno=%ld\n",
+				PTR_ERR(card_gpio->cd));
 		}
 
 		break;
@@ -1586,8 +1579,8 @@ static struct ingenic_mmc_priv x1600_mmc_priv = {
 };
 
 static const struct of_device_id mmc_ingenic_of_match[] = {
-	{.compatible = "ingenic,mmc", .data = &ingenic_mmc_priv},
-	{.compatible = "ingenic,x1600-mmc", .data = &x1600_mmc_priv},
+	{ .compatible = "ingenic,mmc", .data = &ingenic_mmc_priv },
+	{ .compatible = "ingenic,x1600-mmc", .data = &x1600_mmc_priv },
 	{},
 };
 MODULE_DEVICE_TABLE(of, mmc_ingenic_of_match);
@@ -1599,26 +1592,23 @@ static struct ingenic_mmc_pdata *of_get_mmc_ingenic_pdata(struct device *dev)
 	struct card_gpio *card_gpio;
 
 	pdata = devm_kzalloc(dev, sizeof(*pdata), GFP_KERNEL);
-	if (!pdata) {
-		return NULL;    /* out of memory */
-	}
+	if (!pdata)
+		return NULL; /* out of memory */
 
 	card_gpio = devm_kzalloc(dev, sizeof(struct card_gpio), GFP_KERNEL);
-	if (!card_gpio) {
+	if (!card_gpio)
 		return NULL;
-	}
 
 	pdata->gpio = card_gpio;
 
-	if (of_property_read_bool(np, "pio-mode")) {
+	if (of_property_read_bool(np, "pio-mode"))
 		pdata->pio_mode = 1;
-	}
 
 	{
 		unsigned int val;
-		if (!(of_property_read_u32(np, "ingenic,sdio_clk", &val))) {
+
+		if (!(of_property_read_u32(np, "ingenic,sdio_clk", &val)))
 			pdata->sdio_clk = val;
-		}
 	}
 
 	if (of_property_read_bool(np, "ingenic,removal-dontcare")) {
@@ -1652,9 +1642,8 @@ static int mmc_ingenic_probe(struct platform_device *pdev)
 		return PTR_ERR(pdata);
 	}
 	mmc = mmc_alloc_host(sizeof(struct ingenic_mmc_host), &pdev->dev);
-	if (!mmc) {
+	if (!mmc)
 		return -ENOMEM;
-	}
 
 	host = mmc_priv(mmc);
 
@@ -1677,7 +1666,8 @@ static int mmc_ingenic_probe(struct platform_device *pdev)
 
 	clk_set_rate(host->clk_cgu, CLK_RATE);
 	if (clk_get_rate(host->clk_cgu) > CLK_RATE) {
-		dev_err(&pdev->dev, "Failed to Set MSC clk %ld!\n", clk_get_rate(host->clk_cgu));
+		dev_err(&pdev->dev, "Failed to Set MSC clk %ld!\n",
+			clk_get_rate(host->clk_cgu));
 		goto err_clk_get_rate;
 	}
 	ingenic_mmc_clk_onoff(host, 1);
@@ -1691,9 +1681,8 @@ static int mmc_ingenic_probe(struct platform_device *pdev)
 		return -ENXIO;
 	}
 	host->iomem = devm_ioremap_resource(&pdev->dev, regs);
-	if (!host->iomem) {
+	if (!host->iomem)
 		goto err_ioremap;
-	}
 
 	host->irq = platform_get_irq(pdev, 0);
 	if (host->irq < 0) {
@@ -1705,40 +1694,34 @@ static int mmc_ingenic_probe(struct platform_device *pdev)
 	/* if (IS_ERR(host->power)) { */
 	/*  dev_warn(host->dev, "vmmc regulator missing\n"); */
 	/* } */
-	if (host->pdata->pio_mode) {
+	if (host->pdata->pio_mode)
 		set_bit(INGENIC_MMC_USE_PIO, &host->flags);
-	}
 
 	if (!test_bit(INGENIC_MMC_USE_PIO, &host->flags)) {
 		ret = ingenic_mmc_dma_init(host);
-		if (ret < 0) {
+		if (ret < 0)
 			goto err_dma_init;
-		}
 	}
 
 	spin_lock_init(&host->lock);
-	if (pdata->sdio_clk) {
+	if (pdata->sdio_clk)
 		ingenic_sdio_wlan_init(&pdev->dev, host->index);
-	}
 
 	ret = ingenic_mmc_msc_init(host);
-	if (ret < 0) {
+	if (ret < 0)
 		goto err_msc_init;
-	}
 
 	mmc_of_parse_voltage(mmc, &pdata->ocr_avail);
 
 	ingenic_mmc_host_init(host, mmc);
 
 	ret = ingenic_mmc_gpio_init(host);
-	if (ret < 0) {
+	if (ret < 0)
 		goto err_gpio_init;
-	}
 
 	ret = sysfs_create_group(&pdev->dev.kobj, &ingenic_mmc_attr_group);
-	if (ret < 0) {
+	if (ret < 0)
 		goto err_sysfs_create;
-	}
 
 	platform_set_drvdata(pdev, host);
 
@@ -1773,9 +1756,8 @@ static void mmc_ingenic_remove(struct platform_device *pdev)
 	sysfs_remove_group(&pdev->dev.kobj, &ingenic_mmc_attr_group);
 
 	ingenic_mmc_power_off(host);
-	if (host->pdata->removal == REMOVABLE) {
+	if (host->pdata->removal == REMOVABLE)
 		free_irq(gpiod_to_irq(host->pdata->gpio->cd), host);
-	}
 
 	free_irq(host->irq, host);
 	ingenic_mmc_gpio_deinit(host);
@@ -1801,13 +1783,11 @@ static void mmc_ingenic_shutdown(struct platform_device *pdev)
 	 */
 	dev_vdbg(host->dev, "shutdown\n");
 	if (host->mmc->card && !mmc_card_sdio(host->mmc->card)) {
-		if (card_gpio->rst) {
+		if (card_gpio->rst)
 			gpiod_set_value(card_gpio->rst, 0);
-		} else {
+		else
 			mmc_remove_host(host->mmc);
-		}
 	}
-
 }
 
 #ifdef CONFIG_PM_SLEEP
@@ -1829,6 +1809,7 @@ static int mmc_ingenic_resume(struct device *dev)
 	struct platform_device *pdev = to_platform_device(dev);
 	struct ingenic_mmc_host *host = platform_get_drvdata(pdev);
 	int ret = 0;
+
 	ingenic_mmc_clk_onoff(host, 1);
 	/* if (host->mmc->card && host->mmc->card->type != MMC_TYPE_SDIO) { */
 	/*  ret = mmc_resume_host(host->mmc); */
@@ -1836,11 +1817,11 @@ static int mmc_ingenic_resume(struct device *dev)
 	return ret;
 }
 #else
-#define mmc_ingenic_suspend NULL
-#define mmc_ingenic_resume NULL
+#define mmc_ingenic_suspend	NULL
+#define mmc_ingenic_resume	NULL
 #endif
 static SIMPLE_DEV_PM_OPS(mmc_ingenic_pm_ops, mmc_ingenic_suspend,
-                         mmc_ingenic_resume);
+			 mmc_ingenic_resume);
 
 static struct platform_driver mmc_ingenic_driver = {
 	.driver = {

@@ -3,6 +3,7 @@
 #include <linux/io.h>
 #include <soc/base.h>
 #include <soc/gpio.h>
+#include <ingenic-pinctrl.h>
 
 #define GPIO_PORT_OFF    0x100
 #define GPIO_SHADOW_OFF  0x700
@@ -100,8 +101,6 @@ static void hal_gpio_port_set_func(enum gpio_port port, unsigned int pins, enum 
 
 }
 
-unsigned long ingenic_pinctrl_lock(int port);
-void ingenic_pinctrl_unlock(int port, unsigned long flags);
 
 int jzgpio_set_func(enum gpio_port port, enum gpio_function func, unsigned long pins)
 {

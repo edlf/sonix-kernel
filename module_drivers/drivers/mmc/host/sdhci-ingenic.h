@@ -89,4 +89,7 @@ int ingenic_sdio_wlan_init(struct device *dev, int index);
 int ingenic_sdio_wlan_deinit(struct device *dev);
 int ingenic_mmc_clk_ctrl(int index, int on);
 int ingenic_mmc_manual_detect(int index, int on);
+
+#include <ingenic-mmc.h>
+
 #endif  /* __SDHCI_INGENIC_H__ */

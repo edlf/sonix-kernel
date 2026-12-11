@@ -19,7 +19,6 @@
 #include <linux/seq_file.h>
 #include <linux/module.h>
 
-
 #include <soc/base.h>
 #include <soc/cpm.h>
 #include <soc/extal.h>
@@ -28,81 +27,87 @@
 
 #include <ingenic_proc.h>
 
-#define RTC_RTCCR       (0x00)  /* rw, 32, 0x00000081 */
-#define RTC_RTCSR       (0x04)  /* rw, 32, 0x???????? */
-#define RTC_RTCSAR      (0x08)  /* rw, 32, 0x???????? */
-#define RTC_RTCGR       (0x0c)  /* rw, 32, 0x0??????? */
-#define RTC_HCR         (0x20)  /* rw, 32, 0x00000000 */
-#define RTC_HWFCR       (0x24)  /* rw, 32, 0x0000???0 */
-#define RTC_HRCR        (0x28)  /* rw, 32, 0x00000??0 */
-#define RTC_HWCR        (0x2c)  /* rw, 32, 0x00000008 */
-#define RTC_HWRSR       (0x30)  /* rw, 32, 0x00000000 */
-#define RTC_HSPR        (0x34)  /* rw, 32, 0x???????? */
-#define RTC_WENR        (0x3c)  /* rw, 32, 0x00000000 */
-#define RTC_PWRONCR     (0x48)  /* rw, 32, 0x???????? */
+#define RTC_RTCCR		(0x00)	/* rw, 32, 0x00000081 */
+#define RTC_RTCSR		(0x04)	/* rw, 32, 0x???????? */
+#define RTC_RTCSAR		(0x08)	/* rw, 32, 0x???????? */
+#define RTC_RTCGR		(0x0c)	/* rw, 32, 0x0??????? */
+#define RTC_HCR			(0x20)	/* rw, 32, 0x00000000 */
+#define RTC_HWFCR		(0x24)	/* rw, 32, 0x0000???0 */
+#define RTC_HRCR		(0x28)	/* rw, 32, 0x00000??0 */
+#define RTC_HWCR		(0x2c)	/* rw, 32, 0x00000008 */
+#define RTC_HWRSR		(0x30)	/* rw, 32, 0x00000000 */
+#define RTC_HSPR		(0x34)	/* rw, 32, 0x???????? */
+#define RTC_WENR		(0x3c)	/* rw, 32, 0x00000000 */
+#define RTC_PWRONCR		(0x48)	/* rw, 32, 0x???????? */
 
-#define WDT_TCSR        (0x0c)  /* rw, 32, 0x???????? */
-#define WDT_TCER        (0x04)  /* rw, 32, 0x???????? */
-#define WDT_TDR         (0x00)  /* rw, 32, 0x???????? */
-#define WDT_TCNT        (0x08)  /* rw, 32, 0x???????? */
+#define WDT_TCSR		(0x0c)	/* rw, 32, 0x???????? */
+#define WDT_TCER		(0x04)	/* rw, 32, 0x???????? */
+#define WDT_TDR			(0x00)	/* rw, 32, 0x???????? */
+#define WDT_TCNT		(0x08)	/* rw, 32, 0x???????? */
 
-#define TCU_TSSR    (0x2C)   /* Timer Stop Set Register */
-#define TCU_TSCR    (0x3C)   /* Timer Stop Clear Register */
+#define TCU_TSSR		(0x2C)	/* Timer Stop Set Register */
+#define TCU_TSCR		(0x3C)	/* Timer Stop Clear Register */
 
-#define RTCCR_WRDY      BIT(7)
-#define WENR_WEN                BIT(31)
+#define RTCCR_WRDY		BIT(7)
+#define WENR_WEN		BIT(31)
 
-#define RECOVERY_SIGNATURE  (0x001a1a)
-#define REBOOT_SIGNATURE    (0x003535)
+#define RECOVERY_SIGNATURE	(0x001a1a)
+#define REBOOT_SIGNATURE	(0x003535)
 /* Read by the SPL (U-Boot, board/hiby/x1600/spl.c): U-Boot's fastboot, once */
-#define BOOTLOADER_SIGNATURE (0x000666)
-#define UNMSAK_SIGNATURE    (0x7c0000)//do not use these bits
+#define BOOTLOADER_SIGNATURE	(0x000666)
+#define UNMSAK_SIGNATURE	(0x7c0000) //do not use these bits
 
 /* CPM_CPSPPR: the scratchpad's write lock (U-Boot's x1600/reset.c) */
-#define CPSPPR_UNLOCK		0x5a5a
-#define CPSPPR_LOCK		0xa5a5
+#define CPSPPR_UNLOCK	0x5a5a
+#define CPSPPR_LOCK	0xa5a5
 
 static void wdt_start_count(int msecs)
 {
 	int time = JZ_EXTAL_RTC / 64 * msecs / 1000;
-	if (time > 65535) {
+
+	if (time > 65535)
 		time = 65535;
-	}
 
 	cpm_clear_bit(2, CPM_OPCR); // Select EXTCLK/512 as RTC CLK
-	cpm_clear_bit(18, CPM_CLKGR);   // enable TCU0 Clk.
+	cpm_clear_bit(18, CPM_CLKGR); // enable TCU0 Clk.
 
-	outl(1 << 16, WDT_IOBASE + TCU_TSCR);   // enable wdt src clk.
+	outl(1 << 16, WDT_IOBASE + TCU_TSCR); // enable wdt src clk.
 
-	outl(0, WDT_IOBASE + WDT_TCER);     // disable wdt counter.
-	outl(0, WDT_IOBASE + WDT_TCNT);     //counter
-	outl(time, WDT_IOBASE + WDT_TDR);   //data
+	outl(0, WDT_IOBASE + WDT_TCER); // disable wdt counter.
+	outl(0, WDT_IOBASE + WDT_TCNT); //counter
+	outl(time, WDT_IOBASE + WDT_TDR); //data
 	outl((3 << 3 | 1 << 1 | 1 << 10), WDT_IOBASE + WDT_TCSR);
-	outl(1, WDT_IOBASE + WDT_TCER);     // start wdt counter
+	outl(1, WDT_IOBASE + WDT_TCER); // start wdt counter
 }
 
-static void __attribute__((unused)) wdt_stop_count(void)
+static void __maybe_unused wdt_stop_count(void)
 {
 	outl(1 << 16, TCU_IOBASE + TCU_TSCR);
-	outl(0, WDT_IOBASE + WDT_TCNT);     //counter
-	outl(65535, WDT_IOBASE + WDT_TDR);  //data
+	outl(0, WDT_IOBASE + WDT_TCNT); //counter
+	outl(65535, WDT_IOBASE + WDT_TDR); //data
 	outl(1 << 16, TCU_IOBASE + TCU_TSSR);
 }
 
-static int inline rtc_write_reg(int reg, int value)
+static inline int rtc_write_reg(int reg, int value)
 {
 	int timeout = 0x2000;
-	while (!(inl(RTC_IOBASE + RTC_RTCCR) & RTCCR_WRDY) && timeout--);
+
+	while (!(inl(RTC_IOBASE + RTC_RTCCR) & RTCCR_WRDY) && timeout--)
+		;
 	if (!timeout) {
 		printk("WARN:NO USE RTC!!!!!\n");
 		return -1;
 	}
 	outl(0xa55a, (RTC_IOBASE + RTC_WENR));
-	while (!(inl(RTC_IOBASE + RTC_RTCCR) & RTCCR_WRDY));
-	while (!(inl(RTC_IOBASE + RTC_WENR) & WENR_WEN));
-	while (!(inl(RTC_IOBASE + RTC_RTCCR) & RTCCR_WRDY));
+	while (!(inl(RTC_IOBASE + RTC_RTCCR) & RTCCR_WRDY))
+		;
+	while (!(inl(RTC_IOBASE + RTC_WENR) & WENR_WEN))
+		;
+	while (!(inl(RTC_IOBASE + RTC_RTCCR) & RTCCR_WRDY))
+		;
 	outl(value, (RTC_IOBASE + reg));
-	while (!(inl(RTC_IOBASE + RTC_RTCCR) & RTCCR_WRDY));
+	while (!(inl(RTC_IOBASE + RTC_RTCCR) & RTCCR_WRDY))
+		;
 
 	return 0;
 }
@@ -111,16 +116,16 @@ static int inline rtc_write_reg(int reg, int value)
  * Function: Keep power for CPU core when reset.
  * So that EPC, tcsm and so on can maintain it's status after reset-key pressed.
  */
-static int inline reset_keep_power(void)
+static inline int reset_keep_power(void)
 {
 	return rtc_write_reg(RTC_PWRONCR,
-	                     inl(RTC_IOBASE + RTC_PWRONCR) & ~(1 << 0));
+			     inl(RTC_IOBASE + RTC_PWRONCR) & ~(1 << 0));
 }
 
-#define HWFCR_WAIT_TIME(x) ((x > 0x7fff ? 0x7fff: (0x7ff*(x)) / 2000) << 5)
-#define HRCR_WAIT_TIME(x) ((((x) > 1875 ? 1875: (x)) / 125) << 11)
+#define HWFCR_WAIT_TIME(x)	((x > 0x7fff ? 0x7fff : (0x7ff * (x)) / 2000) << 5)
+#define HRCR_WAIT_TIME(x)	((((x) > 1875 ? 1875 : (x)) / 125) << 11)
 
-void jz_hibernate(void)
+static void jz_hibernate(void)
 {
 	uint32_t rtc_rtccr;
 
@@ -149,11 +154,12 @@ void jz_hibernate(void)
 	mdelay(200);
 
 	while (1) {
-		printk("%s:We should NOT come here.%08x\n", __func__, inl(RTC_IOBASE + RTC_HCR));
+		printk("%s:We should NOT come here.%08x\n", __func__,
+		       inl(RTC_IOBASE + RTC_HCR));
 	}
 }
 
-void jz_wdt_restart(char *command)
+static void jz_wdt_restart(char *command)
 {
 	unsigned int signature = 0;
 
@@ -161,7 +167,8 @@ void jz_wdt_restart(char *command)
 	if (command != NULL && !strcmp(command, "recovery"))
 		signature = RECOVERY_SIGNATURE;
 	/* "reboot bootloader" (adb, busybox) and "fastboot": U-Boot's fastboot */
-	else if (command != NULL && (!strcmp(command, "bootloader") || !strcmp(command, "fastboot")))
+	else if (command != NULL && (!strcmp(command, "bootloader") ||
+				     !strcmp(command, "fastboot")))
 		signature = BOOTLOADER_SIGNATURE;
 
 	if (signature) {
@@ -182,8 +189,10 @@ void jz_wdt_restart(char *command)
 			cpm_outl(CPSPPR_LOCK, CPM_CPSPPR);
 			tries++;
 		}
-		pr_emerg("boot signature %#x: %s after %d write(s)\n", signature,
-			 cpm_inl(CPM_CPSPR) == signature ? "set" : "NOT set", tries);
+		pr_emerg("boot signature %#x: %s after %d write(s)\n",
+			 signature,
+			 cpm_inl(CPM_CPSPR) == signature ? "set" : "NOT set",
+			 tries);
 	} else {
 		cpm_outl(CPSPPR_UNLOCK, CPM_CPSPPR);
 		udelay(100);
@@ -193,16 +202,16 @@ void jz_wdt_restart(char *command)
 
 	wdt_start_count(4);
 	mdelay(200);
-	while (1) {
+	while (1)
 		printk("check wdt.\n");
-	}
 }
 
 static void hibernate_restart(void)
 {
 	uint32_t rtc_rtcsr, rtc_rtccr;
 
-	while (!(inl(RTC_IOBASE + RTC_RTCCR) & RTCCR_WRDY));
+	while (!(inl(RTC_IOBASE + RTC_RTCCR) & RTCCR_WRDY))
+		;
 
 	rtc_rtcsr = inl(RTC_IOBASE + RTC_RTCSR);
 	rtc_rtccr = inl(RTC_IOBASE + RTC_RTCCR);
@@ -226,37 +235,36 @@ static void hibernate_restart(void)
 
 	rtc_write_reg(RTC_HWCR, 0x1);
 
-
 	rtc_rtccr = inl(RTC_IOBASE + RTC_RTCCR);
 	rtc_rtccr |= 0x1 << 0;
 	rtc_write_reg(RTC_RTCCR, rtc_rtccr);
-
 
 	/* Put CPU to hibernate mode */
 	rtc_write_reg(RTC_HCR, 0x1);
 
 	mdelay(200);
 	while (1) {
-		printk("%s:We should NOT come here.%08x\n", __func__, inl(RTC_IOBASE + RTC_HCR));
+		printk("%s:We should NOT come here.%08x\n", __func__,
+		       inl(RTC_IOBASE + RTC_HCR));
 	}
 }
 
 #ifdef CONFIG_HIBERNATE_RESET
-void jz_hibernate_restart(char *command)
+static void jz_hibernate_restart(char *command)
 {
 	local_irq_disable();
 
 	/* A boot request lives in the CPM scratchpad, which a warm reset keeps */
-	if (command != NULL && (!strcmp(command, "recovery") || !strcmp(command, "bootloader") ||
-				!strcmp(command, "fastboot"))) {
+	if (command != NULL &&
+	    (!strcmp(command, "recovery") || !strcmp(command, "bootloader") ||
+	     !strcmp(command, "fastboot")))
 		jz_wdt_restart(command);
-	}
 
 	hibernate_restart();
 }
 #endif
 
-int __init reset_init(void)
+static int __init reset_init(void)
 {
 	pm_power_off = jz_hibernate;
 #ifdef CONFIG_HIBERNATE_RESET
@@ -270,68 +278,68 @@ arch_initcall(reset_init);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 struct wdt_reset {
-	unsigned stop;
-	unsigned msecs;
-	unsigned count;
+	unsigned int stop;
+	unsigned int msecs;
+	unsigned int count;
 };
 
 /* ============================reset proc=================================== */
-static char *reset_command[] = {"wdt", "hibernate", "recovery", "poweroff", "bootloader"};
+static char *reset_command[] = {
+	"wdt", "hibernate", "recovery", "poweroff", "bootloader"
+};
 
 static int reset_show(struct seq_file *filq, void *v)
 {
 	int len = 0, i;
 
-	for (i = 0; i < ARRAY_SIZE(reset_command); i++) {
+	for (i = 0; i < ARRAY_SIZE(reset_command); i++)
 		seq_printf(filq, "%s\t", reset_command[i]);
-	}
 	seq_printf(filq, "\n");
 
 	return len;
 }
 
 static int reset_write(struct file *file, const char __user *buffer,
-                       size_t usize, loff_t *off)
+		       size_t usize, loff_t *off)
 {
 	int command_size = 0;
 	int i;
 
-	if (usize == 0) {
+	if (usize == 0)
 		return -EINVAL;
-	}
 
 	command_size = ARRAY_SIZE(reset_command);
 	for (i = 0; i < command_size; i++) {
-		if (!strncmp(buffer, reset_command[i], strlen(reset_command[i]))) {
+		if (!strncmp(buffer, reset_command[i],
+			     strlen(reset_command[i])))
 			break;
-		}
 	}
-	if (i == command_size) {
+	if (i == command_size)
 		return -EINVAL;
-	}
 	local_irq_disable();
 	switch (i) {
-		case 0:
-			jz_wdt_restart(NULL);
-			break;
-		case 1:
-			hibernate_restart();
-			break;
-		case 2:
-			jz_wdt_restart("recovery");
-			break;
-		case 3:
-			jz_hibernate();
-			break;
-		case 4:
-			jz_wdt_restart("bootloader");
-			break;
-		default:
-			printk("not support command %d\n", i);
+	case 0:
+		jz_wdt_restart(NULL);
+		break;
+	case 1:
+		hibernate_restart();
+		break;
+	case 2:
+		jz_wdt_restart("recovery");
+		break;
+	case 3:
+		jz_hibernate();
+		break;
+	case 4:
+		jz_wdt_restart("bootloader");
+		break;
+	default:
+		printk("not support command %d\n", i);
 	}
 
 	return usize;
 }
+
 static struct jz_single_file_ops reset_proc_fops = {
 	.read = reset_show,
 	.write = reset_write,
@@ -344,9 +352,8 @@ static int __init init_reset(void)
 	struct proc_dir_entry *p, *res;
 
 	wdt = kmalloc(sizeof(struct wdt_reset), GFP_KERNEL);
-	if (!wdt) {
+	if (!wdt)
 		return -ENOMEM;
-	}
 
 	wdt->count = 0;
 	wdt->msecs = 3000;

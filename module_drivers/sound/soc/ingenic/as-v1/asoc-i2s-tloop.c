@@ -268,9 +268,6 @@ static const struct snd_soc_component_driver ingenic_i2s_component = {
                              SNDRV_PCM_FMTBIT_S18_3LE | SNDRV_PCM_FMTBIT_U18_3LE | \
                              SNDRV_PCM_FMTBIT_S18_3BE | SNDRV_PCM_FMTBIT_U18_3BE )
 
-extern int ingenic_dma_pcm_register(struct device *dev,  const struct snd_dmaengine_pcm_config *config, struct ingenic_dma_pcm *ingenic_pcm);
-extern void ingenic_dma_pcm_unregister(struct ingenic_dma_pcm *ingenic_pcm);
-
 static int ingenic_i2s_platfrom_probe(struct platform_device *pdev)
 {
 	struct device_node *parent = of_get_parent(pdev->dev.of_node);

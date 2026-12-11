@@ -42,7 +42,7 @@
 
 #include "hiby-sound-switch.h"
 
-int ingenic_adc_aux_read_mv(unsigned int channel);
+#include <mfd/ingenic-adc-aux.h>
 
 #define EARPODS_SETTLE_POLLS	10
 #define EARPODS_START_DELAY	msecs_to_jiffies(500)	// from "on" or resume to the first poll

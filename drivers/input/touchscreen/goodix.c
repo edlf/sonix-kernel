@@ -1401,7 +1401,6 @@ static const struct attribute_group goodix_gesture_group = {
 static int goodix_gesture_init(struct goodix_ts_data *ts)
 {
 	struct device *dev = &ts->client->dev;
-	int error;
 
 	if (!ts->gesture_wake)
 		return 0;

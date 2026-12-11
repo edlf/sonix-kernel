@@ -37,7 +37,7 @@
 
 #include "hiby-sound-switch.h"
 
-int ingenic_adc_aux_read_mv(unsigned int channel);
+#include <mfd/ingenic-adc-aux.h>
 
 #define SWITCH_DEBOUNCE_READS	3
 

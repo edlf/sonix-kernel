@@ -55,14 +55,7 @@ static bool blank_sleep = true;
 module_param(blank_sleep, bool, 0644);
 MODULE_PARM_DESC(blank_sleep, "R1: a blank puts the panel to sleep instead of powering it down");
 
-#if IS_REACHABLE(CONFIG_MFD_INGENIC_SADC_AUX)
-int ingenic_adc_aux_read_mv(unsigned int channel);
-#else
-static inline int ingenic_adc_aux_read_mv(unsigned int channel)
-{
-	return -ENODEV;
-}
-#endif
+#include <mfd/ingenic-adc-aux.h>
 
 enum hiby_panel_model {
 	PANEL_R1,

@@ -12,6 +12,7 @@
 #include <linux/miscdevice.h>
 #include <linux/platform_device.h>
 #include <linux/of_reserved_mem.h>
+#include <linux/dma-map-ops.h>
 #include <linux/vmalloc.h>
 #include <linux/slab.h>
 #include <linux/scatterlist.h>
@@ -655,8 +656,6 @@ static int sharedmem_release(struct inode *inode, struct file *file)
 #define SHAREDMEM_DEATTACH_PHY_ADDR     _IOW('F', 0x2, unsigned int)
 #define SHAREDMEM_AVAILABLE             _IOW('F', 0x3, unsigned int)
 #define SHAREDMEM_TOTAL_SIZE            _IOW('F', 0x4, unsigned int)
-int dma_coherent_mem_size(struct device *dev);
-int dma_coherent_mem_available(struct device *dev);
 static long sharedmem_ioctl(struct file *file, unsigned int cmd, unsigned long args)
 {
 	struct filedata *file_data = (struct filedata *)file->private_data;

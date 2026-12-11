@@ -39,8 +39,6 @@
 #define RISCV_RUN   0x0
 #define RISCV_STATE_MASK    0x80000000
 
-extern unsigned int arch_get_ddr_size(void);
-
 void riscv_writel(struct ingenic_riscv_rproc *jz_rproc, unsigned int val, unsigned int offset)
 {
 	writel(val, jz_rproc->riscv_base + offset);

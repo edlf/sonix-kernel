@@ -1,5 +1,6 @@
 #ifdef __KERNEL__
 	#include <linux/dma-mapping.h>
+	#include <linux/dma-map-ops.h>
 
 #else
 	#include <stdio.h>
@@ -19,7 +20,6 @@
 //#define DEBUG_MM_ALLOC_PRINT
 static int min_mempool_size = 1024 * 1024 * 1024;
 static int max_mempool_size = 0;
-extern int dma_coherent_mem_available(struct device *dev);
 static int devmem_alloc(devmem_ctx_t *ctx, devmem_info_t *di)
 {
 	int ret = 0;

@@ -14,26 +14,25 @@
 #include <linux/libfdt.h>
 #include <linux/clk-provider.h>
 #include <linux/clocksource.h>
+#include <linux/of_reserved_mem.h>
 #include <asm/prom.h>
+#include <asm/time.h>
 #include <soc/cpm.h>
 #include <soc/base.h>
 #include <soc/ddr.h>
 
-static int ddr_size = 0;
-module_param(ddr_size, int, S_IRUGO);
+static int ddr_size;
+module_param(ddr_size, int, 0444);
 MODULE_PARM_DESC(ddr_size, "ddr size");
-
-extern void *get_fdt_addr(void);
 
 static void __init cpm_reset(void)
 {
 #ifndef CONFIG_FPGA_TEST
 	unsigned long clkgr = cpm_inl(CPM_CLKGR);
 
-	clkgr &= ~(1 << 28      /* DES */
-	           | 1 << 26       /* TVE */
-	           | 1 << 13       /* SADC */
-	          );
+	clkgr &= ~(1 << 28	/* DES */
+		   | 1 << 26	/* TVE */
+		   | 1 << 13);	/* SADC */
 	cpm_outl(clkgr, CPM_CLKGR);
 
 	/* TODO set default clkgr here */
@@ -56,18 +55,21 @@ static unsigned int __init init_ddr_size(void)
 	unsigned int col0 = 0;
 	unsigned int row0 = 0;
 	unsigned int ba0 = 0;
-	unsigned int dq_width_bytes = 16 / 8;   // 固定16bit 位宽.
+	unsigned int dq_width_bytes = 16 / 8; // 固定16bit 位宽.
+
 	ddr_cfg = inl(DDRC_H2_IOBASE + DDRC_CFG);
 
 	col0 = ((ddr_cfg & DDRC_CFG_COL0_MASK) >> DDRC_CFG_COL0_BIT) + 8;
 	row0 = ((ddr_cfg & DDRC_CFG_ROW0_MASK) >> DDRC_CFG_ROW0_BIT) + 12;
-	ba0  = ((ddr_cfg & (1 << DDRC_CFG_BA0)) >> DDRC_CFG_BA0) == 1 ? 3 : 2; // 3: 2**3 = 8 bank, 2: 2**2 = 4 bank.
+	/* 3: 2**3 = 8 bank, 2: 2**2 = 4 bank. */
+	ba0 = ((ddr_cfg & (1 << DDRC_CFG_BA0)) >> DDRC_CFG_BA0) == 1 ? 3 : 2;
 
-	ddr_size = (1 << (col0 + row0 + ba0)) / 1024 / 1024 * dq_width_bytes;   // ddr_size in MBytes.
+	/* ddr_size in MBytes. */
+	ddr_size = (1 << (col0 + row0 + ba0)) / 1024 / 1024 * dq_width_bytes;
 
 	printk("ddr_size: %d MBytes\n", ddr_size);
 
-	return  ddr_size;
+	return ddr_size;
 }
 
 unsigned int __init arch_get_ddr_size(void)
@@ -77,22 +79,19 @@ unsigned int __init arch_get_ddr_size(void)
 
 void __init plat_mem_setup(void)
 {
-
 	set_io_port_base(IO_BASE);
 
 	/*Not have ioport*/
-	ioport_resource.start   = 0x00000000;
-	ioport_resource.end     = 0xffffffff;
-	iomem_resource.start    = 0x00000000;
-	iomem_resource.end      = 0xffffffff;
+	ioport_resource.start = 0x00000000;
+	ioport_resource.end = 0xffffffff;
+	iomem_resource.start = 0x00000000;
+	iomem_resource.end = 0xffffffff;
 
 	setup_init();
 
 	init_ddr_size();
 
 	__dt_setup_arch(get_fdt_addr());
-
-	return;
 }
 
 void __init device_tree_init(void)
@@ -116,6 +115,5 @@ void __init plat_time_init(void)
 
 void __init arch_init_irq(void)
 {
-
 	irqchip_init();
 }

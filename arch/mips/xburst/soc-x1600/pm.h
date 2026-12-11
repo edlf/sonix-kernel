@@ -135,6 +135,8 @@ static __always_inline void serial_put_hex(unsigned int x) {
 	TCSM_PCHAR('\n');
 }
 
+void show_wakeup_sources(void);
+
 
 
 

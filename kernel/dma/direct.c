@@ -326,8 +326,6 @@ out_leak_pages:
 void dma_direct_free(struct device *dev, size_t size,
 		void *cpu_addr, dma_addr_t dma_addr, unsigned long attrs)
 {
-	unsigned int page_order = get_order(size);
-
 	if (dma_direct_use_no_mapping(dev, attrs)) {
 		/* cpu_addr is a struct page cookie, not a kernel address */
 		dma_free_contiguous(dev, cpu_addr, size);
@@ -372,8 +370,8 @@ struct page *dma_direct_alloc_pages(struct device *dev, size_t size,
 	void *ret;
 
 	/*1.try to alloc from dev coherent area*/
-	if(dma_alloc_from_dev_coherent(dev, size, dma_handle, &ret))
-		if(ret != NULL)
+	if (dma_alloc_from_dev_coherent(dev, size, dma_handle, &ret))
+		if (ret != NULL)
 			return virt_to_page(ret);
 
 	if (force_dma_unencrypted(dev) && dma_direct_use_pool(dev, gfp))
@@ -399,9 +397,8 @@ void dma_direct_free_pages(struct device *dev, size_t size,
 {
 	void *vaddr = page_address(page);
 
-	if(dma_release_from_dev_coherent(dev, size, (void *)CKSEG1ADDR(vaddr))) {
+	if (dma_release_from_dev_coherent(dev, size, (void *)CKSEG1ADDR(vaddr)))
 		return;
-	}
 
 	/* If cpu_addr is not from an atomic pool, dma_free_from_pool() fails */
 	if (IS_ENABLED(CONFIG_DMA_COHERENT_POOL) &&

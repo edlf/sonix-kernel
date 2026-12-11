@@ -7,6 +7,10 @@
 #ifndef _JZ_MIPI_DSI_LOWLEVEL_H
 #define _JZ_MIPI_DSI_LOWLEVEL_H
 
+#include <linux/irqreturn.h>
+
+struct lcd_panel;
+
 void jz_dsih_dphy_reset(struct dsi_device *dsi, int reset);
 
 void jz_dsih_dphy_stop_wait_time(struct dsi_device *dsi, unsigned char no_of_byte_cycles);
@@ -16,8 +20,8 @@ void jz_dsih_dphy_clock_en(struct dsi_device *dsi, int en);
 void jz_dsih_dphy_shutdown(struct dsi_device *dsi, int powerup);
 void jz_dsih_hal_power(struct dsi_device *dsi, int on);
 int jz_dsi_init_config(struct dsi_device *dsi);
-int jz_init_dsi(struct dsi_device *dsi);
-int jz_dsi_set_clock(struct dsi_device *dsi);
+dsih_error_t jz_init_dsi(struct dsi_device *dsi);
+dsih_error_t jz_dsi_set_clock(struct dsi_device *dsi);
 void jz_mipi_dsi_init_interrupt(struct dsi_device *dsi);
 int jz_dsi_video_coding(struct dsi_device *dsi, unsigned short *bytes_per_pixel_x100, unsigned char *video_size_step, unsigned short *video_size);
 void jz_dsi_dpi_cfg(struct dsi_device *dsi, unsigned int *ratio_clock_xPF, unsigned short *bytes_per_pixel_x100);
@@ -25,4 +29,7 @@ void jz_dsih_hal_tx_escape_division(struct dsi_device *dsi, unsigned char tx_esc
 dsih_error_t jz_dsih_dphy_configure(struct dsi_device *dsi, unsigned char no_of_lanes, unsigned int output_freq);
 void jz_dsih_dphy_ulpm_enter(struct dsi_device *dsi);
 void jz_dsih_dphy_ulpm_exit(struct dsi_device *dsi);
+int dsi_change_video_config(struct dsi_device *dsi, struct lcd_panel *panel);
+irqreturn_t dsi_irq_handler(int irq, void *data);
+void dump_dsi_reg(struct dsi_device *dsi);
 #endif /* _JZ_MIPI_DSI_LOWLEVEL_H */

@@ -8,54 +8,6 @@
 #include "spinor.h"
 #include "ingenic_sfc_common.h"
 
-int get_status(struct sfc_flash *flash, int command, int len)
-{
-	struct spinor_flashinfo *nor_info = flash->flash_info;
-	struct spi_nor_info *spi_nor_info = nor_info->nor_flash_info;
-	struct spi_nor_st_info *quad_get;
-	struct spi_nor_st_info *busy;
-	struct sfc_cdt_xfer xfer;
-	static unsigned char buf[32];
-	unsigned int val = 0, i = 0, ret = 0;
-
-	busy = &spi_nor_info->busy;
-	quad_get = &spi_nor_info->quad_get;
-
-	memset(&xfer, 0, sizeof(xfer));
-	memset(buf, 0, sizeof(buf));
-
-	/* set index */
-	if (command == busy->cmd) {
-		xfer.cmd_index = NOR_GET_STATUS;
-	} else if (command == quad_get->cmd) {
-		xfer.cmd_index = NOR_GET_STATUS_1;
-	} else {
-		xfer.cmd_index = NOR_GET_STATUS_2;
-	}
-
-	/* set addr */
-	xfer.rowaddr = 0;
-	xfer.columnaddr = 0;
-
-	/* set transfer config */
-	xfer.dataen = ENABLE;
-	xfer.config.datalen = len;
-	xfer.config.data_dir = GLB0_TRAN_DIR_READ;
-	xfer.config.ops_mode = CPU_OPS;
-	xfer.config.buf = buf;
-
-	if (sfc_sync_cdt(flash->sfc, &xfer)) {
-		printk("sfc_sync error! %s %s %d\n", __FILE__, __func__, __LINE__);
-		ret = -EIO;
-	}
-
-	for (i = 0; i < len; i++) {
-		val |= buf[i] << (i * 8);
-	}
-
-	return val;
-}
-
 /* do nothing to set quad mode, use cmd directly */
 static int set_quad_mode_cmd(struct sfc_flash *flash)
 {
@@ -96,7 +48,8 @@ static int set_quad_mode_reg(struct sfc_flash *flash)
 	xfer.config.buf = (uint8_t *)&data;
 
 	if (sfc_sync_cdt(flash->sfc, &xfer)) {
-		printk("sfc_sync error! %s %s %d\n", __FILE__, __func__, __LINE__);
+		printk("sfc_sync error! %s %s %d\n", __FILE__, __func__,
+		       __LINE__);
 		ret = -EIO;
 	}
 
@@ -120,7 +73,8 @@ static int write_enable(struct sfc_flash *flash)
 	xfer.dataen = DISABLE;
 
 	if (sfc_sync_cdt(flash->sfc, &xfer)) {
-		printk("sfc_sync error! %s %s %d\n", __FILE__, __func__, __LINE__);
+		printk("sfc_sync error! %s %s %d\n", __FILE__, __func__,
+		       __LINE__);
 		ret = -EIO;
 	}
 
@@ -144,7 +98,8 @@ static int enter_4byte(struct sfc_flash *flash)
 	xfer.dataen = DISABLE;
 
 	if (sfc_sync_cdt(flash->sfc, &xfer)) {
-		printk("sfc_sync error! %s %s %d\n", __FILE__, __func__, __LINE__);
+		printk("sfc_sync error! %s %s %d\n", __FILE__, __func__,
+		       __LINE__);
 		ret = -EIO;
 	}
 
@@ -155,10 +110,10 @@ static int enter_4byte(struct sfc_flash *flash)
 static int set_4byte_mode_normal(struct sfc_flash *flash)
 {
 	int ret;
+
 	ret = enter_4byte(flash);
-	if (ret) {
+	if (ret)
 		dev_err(flash->dev, "enter 4byte mode failed\n");
-	}
 	return ret;
 }
 
@@ -169,6 +124,7 @@ static int set_4byte_mode_normal(struct sfc_flash *flash)
 static int set_4byte_mode_wren(struct sfc_flash *flash)
 {
 	int ret;
+
 	ret = write_enable(flash);
 	if (ret) {
 		dev_err(flash->dev, "enter 4byte mode failed\n");
@@ -176,9 +132,8 @@ static int set_4byte_mode_wren(struct sfc_flash *flash)
 	}
 
 	ret = enter_4byte(flash);
-	if (ret) {
+	if (ret)
 		dev_err(flash->dev, "enter 4byte mode failed\n");
-	}
 	return ret;
 }
 

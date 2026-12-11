@@ -58,9 +58,7 @@
 #include "../jz_mipi_dsi/jz_mipi_dsi_regs.h"
 #include "../jz_mipi_dsi/jz_mipi_dsi_lowlevel.h"
 extern struct dsi_device *jzdsi_init(struct jzdsi_data *pdata);
-extern int dsi_change_video_config(struct dsi_device *dsi, struct lcd_panel *panel);
 extern void jzdsi_remove(struct dsi_device *dsi);
-extern void dump_dsi_reg(struct dsi_device *dsi);
 int jz_mipi_dsi_set_client(struct dsi_device *dsi, int power);
 static const struct of_device_id ingenicfb_of_match[];
 #ifdef CONFIG_TRUE_COLOR_LOGO

@@ -28,9 +28,9 @@
 #include <linux/pinctrl/consumer.h>
 
 #if (defined(CONFIG_INGENIC_MMC_MMC0) || defined(CONFIG_INGENIC_MMC_MMC1))
-	#include "ingenic_mmc.h"
+#include "ingenic_mmc.h"
 #else
-	#include "sdhci-ingenic.h"
+#include "sdhci-ingenic.h"
 #endif
 
 struct wifi_data {
@@ -63,10 +63,10 @@ static int rtc32k_init(struct device *dev, struct wifi_data *wdata)
 
 	{
 		struct of_phandle_args phandle;
+
 		phandle.np = of_find_compatible_node(NULL, NULL, "nxp,pcf8563");
-		if (phandle.np) {
+		if (phandle.np)
 			wdata->clk = of_clk_get_from_provider(&phandle);
-		}
 	}
 #else
 	wdata->pctrl = devm_pinctrl_get(dev);
@@ -76,7 +76,6 @@ static int rtc32k_init(struct device *dev, struct wifi_data *wdata)
 
 void rtc32k_enable(void)
 {
-
 	if (atomic_inc_return(&wifi_data.rtc32k_ref) == 1) {
 		if (wifi_data.clk) {
 			printk("@@ rtc.pcf8563 %s @@\n", __func__);
@@ -85,10 +84,10 @@ void rtc32k_enable(void)
 		if (wifi_data.pctrl) {
 			struct pinctrl_state *state = NULL;
 			struct pinctrl *p = wifi_data.pctrl;
+
 			state = pinctrl_lookup_state(p, "enable");
-			if (!IS_ERR_OR_NULL(state)) {
+			if (!IS_ERR_OR_NULL(state))
 				pinctrl_select_state(p, state);
-			}
 		}
 	}
 }
@@ -104,17 +103,17 @@ void rtc32k_disable(void)
 		if (wifi_data.pctrl) {
 			struct pinctrl_state *state = NULL;
 			struct pinctrl *p = wifi_data.pctrl;
+
 			state = pinctrl_lookup_state(p, "disable");
-			if (!IS_ERR_OR_NULL(state)) {
+			if (!IS_ERR_OR_NULL(state))
 				pinctrl_select_state(p, state);
-			}
 		}
 	}
 }
 EXPORT_SYMBOL(rtc32k_disable);
 
 static const struct of_device_id wlan_ingenic_of_match[] = {
-	{.compatible = "rtk,rtl8723ds_wlan"},
+	{ .compatible = "rtk,rtl8723ds_wlan" },
 	{},
 };
 
@@ -126,8 +125,10 @@ int ingenic_sdio_wlan_init(struct device *dev, int index)
 	for_each_child_of_node(np, cnp) {
 		if (of_device_is_compatible(cnp, "rtk,rtl8723ds_wlan")) {
 			printk("----rtk,rtl8723ds_wlan\n");
-			wifi_data.wifi_reset = devm_gpiod_get_optional(dev, "ingenic,sdio-reset", GPIOD_OUT_HIGH);
-			wifi_data.wifi_irq = devm_gpiod_get_optional(dev, "ingenic,sdio-irq", GPIOD_IN);
+			wifi_data.wifi_reset = devm_gpiod_get_optional(
+				dev, "ingenic,sdio-reset", GPIOD_OUT_HIGH);
+			wifi_data.wifi_irq = devm_gpiod_get_optional(
+				dev, "ingenic,sdio-irq", GPIOD_IN);
 		}
 	}
 
@@ -148,14 +149,12 @@ int ingenic_bcmdhd_wlan_power_onoff(int flag)
 		printk("wlan power on:%d\n", flag);
 		rtc32k_enable();
 		ingenic_mmc_clk_ctrl(wifi_data.sdio_index, 1);
-		if (flag == MANUALLY_INSERT) {
+		if (flag == MANUALLY_INSERT)
 			ingenic_mmc_manual_detect(wifi_data.sdio_index, 1);
-		}
 	} else {
 		printk("wlan power off:%d\n", flag);
 		rtc32k_disable();
 	}
 	return 0;
-
 }
 EXPORT_SYMBOL(ingenic_bcmdhd_wlan_power_onoff);

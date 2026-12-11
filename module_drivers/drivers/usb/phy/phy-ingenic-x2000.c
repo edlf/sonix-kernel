@@ -3,27 +3,27 @@
 
 #include "phy-ingenic.h"
 
-#define CPM_USBPCR     0x3C
-#define CPM_USBRDT     0x40
-#define CPM_USBVBFIL   0x44
-#define CPM_USBPCR1    0x48
+#define CPM_USBPCR 0x3C
+#define CPM_USBRDT 0x40
+#define CPM_USBVBFIL 0x44
+#define CPM_USBPCR1 0x48
 
-#define CPM_SRBC    0xC4
-#define CPM_OPCR    0x24
+#define CPM_SRBC 0xC4
+#define CPM_OPCR 0x24
 
-#define OPCR_SPENDN0_BIT            7
-#define OPCR_GATE_USBPHY_CLK_BIT    23
-#define SRBC_USB_SR                 12
+#define OPCR_SPENDN0_BIT 7
+#define OPCR_GATE_USBPHY_CLK_BIT 23
+#define SRBC_USB_SR 12
 
-#define USBRDT_RESUME_IRQ_ENABLE            31
-#define USBRDT_RESUME_CLEAR_IRQ             30
-#define USBRDT_RESUME_SPEED             28
-#define USBRDT_RESUME_STATUS                27
+#define USBRDT_RESUME_IRQ_ENABLE 31
+#define USBRDT_RESUME_CLEAR_IRQ 30
+#define USBRDT_RESUME_SPEED 28
+#define USBRDT_RESUME_STATUS 27
 
 static struct usb_phy_data *x2000_usb_phy;
 static unsigned int x2000_set_wakeup;
 
-int x2000_phy_suspend(void *data)
+static int x2000_phy_suspend(void *data)
 {
 	unsigned int value;
 
@@ -48,20 +48,22 @@ int x2000_phy_suspend(void *data)
 		value |= ((x2000_set_wakeup - 1) & 0x3) << USBRDT_RESUME_SPEED;
 		usb_cpm_writel(x2000_usb_phy, value, CPM_USBRDT);
 
-		usb_cpm_clear_bit(x2000_usb_phy, USBRDT_RESUME_CLEAR_IRQ, CPM_USBRDT);
-		usb_cpm_set_bit(x2000_usb_phy, USBRDT_RESUME_IRQ_ENABLE, CPM_USBRDT);
+		usb_cpm_clear_bit(x2000_usb_phy, USBRDT_RESUME_CLEAR_IRQ,
+				  CPM_USBRDT);
+		usb_cpm_set_bit(x2000_usb_phy, USBRDT_RESUME_IRQ_ENABLE,
+				CPM_USBRDT);
 	}
 
 	return 0;
 }
 
-void x2000_phy_resume(void *data)
+static void x2000_phy_resume(void *data)
 {
 	unsigned int value;
 
-	if (x2000_usb_phy->usb_wakeup && x2000_set_wakeup) {
-		usb_cpm_clear_bit(x2000_usb_phy, USBRDT_RESUME_IRQ_ENABLE, CPM_USBRDT);
-	}
+	if (x2000_usb_phy->usb_wakeup && x2000_set_wakeup)
+		usb_cpm_clear_bit(x2000_usb_phy, USBRDT_RESUME_IRQ_ENABLE,
+				  CPM_USBRDT);
 
 	usb_cpm_set_bit(x2000_usb_phy, OPCR_SPENDN0_BIT, CPM_OPCR);
 
@@ -136,8 +138,10 @@ static int x2000_phy_set_wakeup(struct usb_phy_data *usb_phy, int enabled)
 static int x2000_phy_get_wakeup(struct usb_phy_data *usb_phy)
 {
 	if (usb_phy->usb_wakeup) {
-		if (usb_cpm_test_bit(usb_phy, USBRDT_RESUME_STATUS, CPM_USBRDT)) {
-			usb_cpm_set_bit(usb_phy, USBRDT_RESUME_CLEAR_IRQ, CPM_USBRDT);
+		if (usb_cpm_test_bit(usb_phy, USBRDT_RESUME_STATUS,
+				     CPM_USBRDT)) {
+			usb_cpm_set_bit(usb_phy, USBRDT_RESUME_CLEAR_IRQ,
+					CPM_USBRDT);
 			return 1;
 		}
 	}

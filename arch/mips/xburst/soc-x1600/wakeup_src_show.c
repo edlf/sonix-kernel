@@ -1,30 +1,32 @@
 #include <linux/sched.h>
 #include <linux/kernel.h>
 #include <linux/printk.h>
+#include <linux/suspend.h>
+#include <soc/gpio.h>
+
+#include "pm.h"
 
 struct intc_regs {
-	volatile unsigned int ICSR0;    /* 0x00*/
-	volatile unsigned int ICMR0;	/* 0x04 */
-	volatile unsigned int ICMSR0;	/* 0x08 */
-	volatile unsigned int ICMCR0;	/* 0x0C */
-	volatile unsigned int ICPR0;	/* 0x10 */
+	volatile unsigned int ICSR0; /* 0x00*/
+	volatile unsigned int ICMR0; /* 0x04 */
+	volatile unsigned int ICMSR0; /* 0x08 */
+	volatile unsigned int ICMCR0; /* 0x0C */
+	volatile unsigned int ICPR0; /* 0x10 */
 	volatile unsigned int reserved[3];
-	volatile unsigned int ICSR1;	/* 0x20 */
-	volatile unsigned int ICMR1;	/* 0x24 */
-	volatile unsigned int ICMSR1;	/* 0x28 */
-	volatile unsigned int ICMCR1;	/* 0x2C */
-	volatile unsigned int ICPR1;	/* 0x30 */
-	volatile unsigned int DSR0;		/* 0x34 */
-	volatile unsigned int DMR0;		/* 0x38 */
-	volatile unsigned int DPR0;		/* 0x3C */
-	volatile unsigned int DSR1;		/* 0x40 */
-	volatile unsigned int DMR1;		/* 0x44 */
-	volatile unsigned int DPR1;		/* 0x48 */
+	volatile unsigned int ICSR1; /* 0x20 */
+	volatile unsigned int ICMR1; /* 0x24 */
+	volatile unsigned int ICMSR1; /* 0x28 */
+	volatile unsigned int ICMCR1; /* 0x2C */
+	volatile unsigned int ICPR1; /* 0x30 */
+	volatile unsigned int DSR0; /* 0x34 */
+	volatile unsigned int DMR0; /* 0x38 */
+	volatile unsigned int DPR0; /* 0x3C */
+	volatile unsigned int DSR1; /* 0x40 */
+	volatile unsigned int DMR1; /* 0x44 */
+	volatile unsigned int DPR1; /* 0x48 */
 };
 
-#define INTC_IO_BASE					0xB0001000
-
-extern void show_gpio_wakeup_sources(int port);
+#define INTC_IO_BASE 0xB0001000
 
 static const char *intc0_src_name[32] = {
 	"Audio",
@@ -52,7 +54,7 @@ static const char *intc0_src_name[32] = {
 	"HASH",
 	"AES",
 	"RESERVED",
-    "TCU2",
+	"TCU2",
 	"TCU1",
 	"TCU0",
 	"MIPS CSI",
@@ -96,7 +98,6 @@ static const char *intc1_src_name[32] = {
 	"RESERVED",
 };
 
-
 void show_wakeup_sources(void)
 {
 	struct intc_regs *intc = (void *)INTC_IO_BASE;
@@ -108,7 +109,8 @@ void show_wakeup_sources(void)
 	/* 当有多个中断时，具体那个中断唤醒请查看 pm_wakeup_irq() 返回的中断号 */
 	for (i = 0; i < 32; ++i) {
 		if (reg & (1 << i)) {
-			printk("WAKE UP by INTC0: bit[%d] -> %s\n", i, intc0_src_name[i]);
+			printk("WAKE UP by INTC0: bit[%d] -> %s\n", i,
+			       intc0_src_name[i]);
 			if (i >= 14 && i <= 17)
 				show_gpio_wakeup_sources(17 - i);
 		}
@@ -118,7 +120,8 @@ void show_wakeup_sources(void)
 
 	for (i = 0; i < 32; ++i) {
 		if (reg & (1 << i)) {
-			printk("WAKE UP by INTC1: bit[%d] -> %s\n", i, intc1_src_name[i]);
+			printk("WAKE UP by INTC1: bit[%d] -> %s\n", i,
+			       intc1_src_name[i]);
 		}
 	}
 	printk("-----------------\n");

@@ -4,7 +4,7 @@
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software Foundation.
-*/
+ */
 
 #include <linux/module.h>
 #include <linux/kernel.h>
@@ -39,8 +39,8 @@ extern struct jzfb_platform_data jzfb_platform_data;
 #define jzfb_pdata jzfb_platform_data
 
 struct mipi_dsim_ddi {
-	int             bus_id;
-	struct list_head        list;
+	int bus_id;
+	struct list_head list;
 	struct mipi_dsim_lcd_device *dsim_lcd_dev;
 	struct mipi_dsim_lcd_driver *dsim_lcd_drv;
 };
@@ -49,15 +49,16 @@ static LIST_HEAD(dsim_ddi_list);
 
 static DEFINE_MUTEX(mipi_dsim_lock);
 
-void dump_dsi_reg(struct dsi_device *dsi);
 static DEFINE_MUTEX(dsi_lock);
 
-int jz_dsi_video_cfg(struct dsi_device *dsi)
+static int jz_dsi_video_cfg(struct dsi_device *dsi)
 {
 	dsih_error_t err_code = OK;
-	unsigned short bytes_per_pixel_x100 = 0;    /* bpp x 100 because it can be 2.25 */
+	unsigned short bytes_per_pixel_x100 =
+		0; /* bpp x 100 because it can be 2.25 */
 	unsigned short video_size = 0;
-	unsigned int ratio_clock_xPF = 0;   /* holds dpi clock/byte clock times precision factor */
+	unsigned int ratio_clock_xPF =
+		0; /* holds dpi clock/byte clock times precision factor */
 	unsigned short null_packet_size = 0;
 	unsigned char video_size_step = 1;
 	unsigned int total_bytes = 0;
@@ -67,12 +68,12 @@ int jz_dsi_video_cfg(struct dsi_device *dsi)
 	unsigned int chunk_overhead = 0;
 
 	struct video_config *video_config;
+
 	video_config = dsi->video_config;
 
 	/* check DSI controller dsi */
-	if ((dsi == NULL) || (video_config == NULL)) {
+	if ((dsi == NULL) || (video_config == NULL))
 		return ERR_DSI_INVALID_INSTANCE;
-	}
 #if 1
 	if (dsi->state == UBOOT_INITIALIZED) {
 		/*no need to reconfig, just return*/
@@ -80,18 +81,17 @@ int jz_dsi_video_cfg(struct dsi_device *dsi)
 		return OK;
 	}
 #endif
-	if (dsi->state != INITIALIZED) {
+	if (dsi->state != INITIALIZED)
 		return ERR_DSI_INVALID_INSTANCE;
-	}
 
-	ratio_clock_xPF =
-	    (video_config->byte_clock * PRECISION_FACTOR) /
-	    (video_config->pixel_clock);
+	ratio_clock_xPF = (video_config->byte_clock * PRECISION_FACTOR) /
+			  (video_config->pixel_clock);
 
 	video_size = video_config->h_active_pixels;
 	/*  disable set up ACKs and error reporting */
 	mipi_dsih_hal_dpi_frame_ack_en(dsi, video_config->receive_ack_packets);
-	if (video_config->receive_ack_packets) {    /* if ACK is requested, enable BTA, otherwise leave as is */
+	if (video_config
+		    ->receive_ack_packets) { /* if ACK is requested, enable BTA, otherwise leave as is */
 		mipi_dsih_hal_bta_en(dsi, 1);
 	}
 	mipi_dsih_hal_dpi_lp_cmd_en(dsi, 1);
@@ -101,12 +101,10 @@ int jz_dsi_video_cfg(struct dsi_device *dsi)
 	mipi_dsih_hal_gen_set_mode(dsi, 0);
 	mipi_dsih_hal_error_mask_0(dsi, INT_MASK0_ALL);
 	mipi_dsih_hal_error_mask_1(dsi, INT_MASK1_ALL);
-	err_code =
-	    jz_dsi_video_coding(dsi, &bytes_per_pixel_x100, &video_size_step,
-	                        &video_size);
-	if (err_code) {
+	err_code = jz_dsi_video_coding(dsi, &bytes_per_pixel_x100,
+				       &video_size_step, &video_size);
+	if (err_code)
 		return err_code;
-	}
 
 	jz_dsi_dpi_cfg(dsi, &ratio_clock_xPF, &bytes_per_pixel_x100);
 
@@ -115,18 +113,18 @@ int jz_dsi_video_cfg(struct dsi_device *dsi)
 	jz_dsih_hal_tx_escape_division(dsi, dsi->tx_escape_div);
 
 	/* video packetisation   */
-	if (video_config->video_mode == VIDEO_BURST_WITH_SYNC_PULSES) { /* BURST */
+	if (video_config->video_mode ==
+	    VIDEO_BURST_WITH_SYNC_PULSES) { /* BURST */
 		//mipi_dsih_hal_dpi_null_packet_en(dsi, 0);
 		mipi_dsih_hal_dpi_null_packet_size(dsi, 0);
 		//mipi_dsih_hal_dpi_multi_packet_en(dsi, 0);
-		err_code =
-		    err_code ? err_code : mipi_dsih_hal_dpi_chunks_no(dsi, 1);
-		err_code =
-		    err_code ? err_code :
-		    mipi_dsih_hal_dpi_video_packet_size(dsi, video_size);
-		if (err_code != OK) {
+		err_code = err_code ? err_code :
+				      mipi_dsih_hal_dpi_chunks_no(dsi, 1);
+		err_code = err_code ? err_code :
+				      mipi_dsih_hal_dpi_video_packet_size(
+					      dsi, video_size);
+		if (err_code != OK)
 			return err_code;
-		}
 		/* BURST by default, returns to LP during ALL empty periods - energy saving */
 		mipi_dsih_hal_dpi_lp_during_hfp(dsi, 1);
 		mipi_dsih_hal_dpi_lp_during_hbp(dsi, 1);
@@ -139,50 +137,56 @@ int jz_dsi_video_cfg(struct dsi_device *dsi)
 		{
 			pr_info("burst video");
 			pr_info("h line time %d ,",
-			        (unsigned
-			         short)((video_config->h_total_pixels *
-			                 ratio_clock_xPF) / PRECISION_FACTOR));
+				(unsigned short)((video_config->h_total_pixels *
+						  ratio_clock_xPF) /
+						 PRECISION_FACTOR));
 			pr_info("video_size %d ,", video_size);
 		}
 #endif
-	} else {        /* non burst transmission */
+	} else { /* non burst transmission */
 		null_packet_size = 0;
 		/* bytes to be sent - first as one chunk */
 		bytes_per_chunk =
-		    (bytes_per_pixel_x100 * video_config->h_active_pixels) /
-		    100 + VIDEO_PACKET_OVERHEAD;
+			(bytes_per_pixel_x100 * video_config->h_active_pixels) /
+				100 +
+			VIDEO_PACKET_OVERHEAD;
 		/* bytes being received through the DPI interface per byte clock cycle */
-		total_bytes =
-		    (ratio_clock_xPF * video_config->no_of_lanes *
-		     (video_config->h_total_pixels -
-		      video_config->h_back_porch_pixels -
-		      video_config->h_sync_pixels)) / PRECISION_FACTOR;
-		pr_debug("---->total_bytes:%d, bytes_per_chunk:%d\n", total_bytes,
-		         bytes_per_chunk);
+		total_bytes = (ratio_clock_xPF * video_config->no_of_lanes *
+			       (video_config->h_total_pixels -
+				video_config->h_back_porch_pixels -
+				video_config->h_sync_pixels)) /
+			      PRECISION_FACTOR;
+		pr_debug("---->total_bytes:%d, bytes_per_chunk:%d\n",
+			 total_bytes, bytes_per_chunk);
 		/* check if the in pixels actually fit on the DSI link */
 		if (total_bytes >= bytes_per_chunk) {
 			chunk_overhead = total_bytes - bytes_per_chunk;
 			/* overhead higher than 1 -> enable multi packets */
 			if (chunk_overhead > 1) {
-				for (video_size = video_size_step; video_size < video_config->h_active_pixels; video_size += video_size_step) { /* determine no of chunks */
+				for (video_size = video_size_step;
+				     video_size < video_config->h_active_pixels;
+				     video_size +=
+				     video_size_step) { /* determine no of chunks */
 					if ((((video_config->h_active_pixels *
-					       PRECISION_FACTOR) / video_size) %
+					       PRECISION_FACTOR) /
+					      video_size) %
 					     PRECISION_FACTOR) == 0) {
 						no_of_chunks =
-						    video_config->
-						    h_active_pixels /
-						    video_size;
+							video_config
+								->h_active_pixels /
+							video_size;
 						bytes_per_chunk =
-						    (bytes_per_pixel_x100 *
-						     video_size) / 100 +
-						    VIDEO_PACKET_OVERHEAD;
+							(bytes_per_pixel_x100 *
+							 video_size) /
+								100 +
+							VIDEO_PACKET_OVERHEAD;
 						if (total_bytes >=
 						    (bytes_per_chunk *
 						     no_of_chunks)) {
 							bytes_left =
-							    total_bytes -
-							    (bytes_per_chunk *
-							     no_of_chunks);
+								total_bytes -
+								(bytes_per_chunk *
+								 no_of_chunks);
 							break;
 						}
 					}
@@ -191,26 +195,27 @@ int jz_dsi_video_cfg(struct dsi_device *dsi)
 				if (bytes_left >
 				    (NULL_PACKET_OVERHEAD * no_of_chunks)) {
 					null_packet_size =
-					    (bytes_left -
-					     (NULL_PACKET_OVERHEAD *
-					      no_of_chunks)) / no_of_chunks;
-					if (null_packet_size > MAX_NULL_SIZE) { /* avoid register overflow */
+						(bytes_left -
+						 (NULL_PACKET_OVERHEAD *
+						  no_of_chunks)) /
+						no_of_chunks;
+					if (null_packet_size >
+					    MAX_NULL_SIZE) { /* avoid register overflow */
 						null_packet_size =
-						    MAX_NULL_SIZE;
+							MAX_NULL_SIZE;
 					}
 				}
-			} else {    /* no multi packets */
+			} else { /* no multi packets */
 				no_of_chunks = 1;
 #ifdef CONFIG_DSI_DPI_DEBUG
 				/*      D E B U G               */
 				{
 					pr_info("no multi no null video");
 					pr_info("h line time %d",
-					        (unsigned
-					         short)((video_config->
-					                 h_total_pixels *
-					                 ratio_clock_xPF) /
-					                PRECISION_FACTOR));
+						(unsigned short)((video_config
+									  ->h_total_pixels *
+								  ratio_clock_xPF) /
+								 PRECISION_FACTOR));
 					pr_info("video_size %d", video_size);
 				}
 #endif
@@ -222,25 +227,23 @@ int jz_dsi_video_cfg(struct dsi_device *dsi)
 				}
 			}
 		} else {
-			pr_err
-			("resolution cannot be sent to display through current settings");
+			pr_err("resolution cannot be sent to display through current settings");
 			err_code = ERR_DSI_OVERFLOW;
-
 		}
 	}
-	err_code =
-	    err_code ? err_code : mipi_dsih_hal_dpi_chunks_no(dsi,
-	            no_of_chunks);
-	err_code =
-	    err_code ? err_code : mipi_dsih_hal_dpi_video_packet_size(dsi,
-	            video_size);
-	err_code =
-	    err_code ? err_code : mipi_dsih_hal_dpi_null_packet_size(dsi,
-	            null_packet_size);
+	err_code = err_code ? err_code :
+			      mipi_dsih_hal_dpi_chunks_no(dsi, no_of_chunks);
+	err_code = err_code ?
+			   err_code :
+			   mipi_dsih_hal_dpi_video_packet_size(dsi, video_size);
+	err_code = err_code ?
+			   err_code :
+			   mipi_dsih_hal_dpi_null_packet_size(dsi,
+							      null_packet_size);
 
 	// mipi_dsih_hal_dpi_null_packet_en(dsi, null_packet_size > 0? 1: 0);
 	// mipi_dsih_hal_dpi_multi_packet_en(dsi, (no_of_chunks > 1)? 1: 0);
-#ifdef  CONFIG_DSI_DPI_DEBUG
+#ifdef CONFIG_DSI_DPI_DEBUG
 	/*      D E B U G               */
 	{
 		pr_info("total_bytes %d ,", total_bytes);
@@ -257,27 +260,26 @@ int jz_dsi_video_cfg(struct dsi_device *dsi)
 	mipi_dsih_dphy_enable_hs_clk(dsi, 1);
 	pr_debug("video configure is ok!\n");
 	return err_code;
-
 }
 
 /* set all register settings to MIPI DSI controller. */
-dsih_error_t jz_dsi_phy_cfg(struct dsi_device *dsi)
+static dsih_error_t jz_dsi_phy_cfg(struct dsi_device *dsi)
 {
 	dsih_error_t err = OK;
+
 	err = jz_dsi_set_clock(dsi);
-	if (err) {
+	if (err)
 		return err;
-	}
 	err = jz_init_dsi(dsi);
-	if (err) {
+	if (err)
 		return err;
-	}
 	return OK;
 }
 
-int jz_dsi_phy_open(struct dsi_device *dsi)
+static int jz_dsi_phy_open(struct dsi_device *dsi)
 {
 	struct video_config *video_config;
+
 	video_config = dsi->video_config;
 
 	pr_debug("entry %s()\n", __func__);
@@ -285,9 +287,8 @@ int jz_dsi_phy_open(struct dsi_device *dsi)
 	jz_dsih_dphy_reset(dsi, 0);
 	jz_dsih_dphy_stop_wait_time(dsi, 0x1c); /* 0x1c: */
 
-	if (video_config->no_of_lanes > 4 || video_config->no_of_lanes < 1) {
+	if (video_config->no_of_lanes > 4 || video_config->no_of_lanes < 1)
 		return ERR_DSI_OUT_OF_BOUND;
-	}
 	jz_dsih_dphy_no_of_lanes(dsi, video_config->no_of_lanes);
 
 	jz_dsih_dphy_clock_en(dsi, 1);
@@ -298,7 +299,7 @@ int jz_dsi_phy_open(struct dsi_device *dsi)
 	return OK;
 }
 
-void jz_dsi_phy_stop(struct dsi_device *dsi)
+static void jz_dsi_phy_stop(struct dsi_device *dsi)
 {
 	jz_dsih_dphy_reset(dsi, 0);
 	jz_dsih_dphy_shutdown(dsi, 0);
@@ -314,163 +315,167 @@ char *dump_dsi_reg_to_buf(struct dsi_device *dsi, char *buf)
 	p += sprintf(p, "dsi->address: %x\n", dsi->address);
 	p += sprintf(p, "dsi->phy_address: %x\n", dsi->phy_address);
 	p += sprintf(p, "dsi->dev: ===========>dump dsi reg\n");
-	p += sprintf(p, "dsi->dev: VERSION------------:%08x\n", mipi_dsih_read_word(dsi, R_DSI_HOST_VERSION));
-	p += sprintf(p, "dsi->dev: PWR_UP:------------:%08x\n", mipi_dsih_read_word(dsi, R_DSI_HOST_PWR_UP));
-	p += sprintf(p, "dsi->dev: CLKMGR_CFG---------:%08x\n", mipi_dsih_read_word(dsi, R_DSI_HOST_CLKMGR_CFG));
-	p += sprintf(p, "dsi->dev: DPI_VCID-----------:%08x\n", mipi_dsih_read_word(dsi, R_DSI_HOST_DPI_VCID));
-	p += sprintf(p, "dsi->dev: DPI_COLOR_CODING---:%08x\n", mipi_dsih_read_word(dsi, R_DSI_HOST_DPI_COLOR_CODING));
+	p += sprintf(p, "dsi->dev: VERSION------------:%08x\n",
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VERSION));
+	p += sprintf(p, "dsi->dev: PWR_UP:------------:%08x\n",
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_PWR_UP));
+	p += sprintf(p, "dsi->dev: CLKMGR_CFG---------:%08x\n",
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_CLKMGR_CFG));
+	p += sprintf(p, "dsi->dev: DPI_VCID-----------:%08x\n",
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_DPI_VCID));
+	p += sprintf(p, "dsi->dev: DPI_COLOR_CODING---:%08x\n",
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_DPI_COLOR_CODING));
 	p += sprintf(p, "dsi->dev: DPI_CFG_POL--------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_DPI_CFG_POL));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_DPI_CFG_POL));
 	p += sprintf(p, "dsi->dev: DPI_LP_CMD_TIM-----:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_DPI_LP_CMD_TIM));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_DPI_LP_CMD_TIM));
 	p += sprintf(p, "dsi->dev: DBI_VCID-----------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_DBI_VCID));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_DBI_VCID));
 	p += sprintf(p, "dsi->dev: DBI_CFG------------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_DBI_CFG));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_DBI_CFG));
 	p += sprintf(p, "dsi->dev: DBI_PARTITIONING_EN:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_DBI_PARTITIONING_EN));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_DBI_PARTITIONING_EN));
 	p += sprintf(p, "dsi->dev: DBI_CMDSIZE--------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_DBI_CMDSIZE));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_DBI_CMDSIZE));
 	p += sprintf(p, "dsi->dev: PCKHDL_CFG---------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_PCKHDL_CFG));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_PCKHDL_CFG));
 	p += sprintf(p, "dsi->dev: GEN_VCID-----------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_GEN_VCID));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_GEN_VCID));
 	p += sprintf(p, "dsi->dev: MODE_CFG-----------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_MODE_CFG));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_MODE_CFG));
 	p += sprintf(p, "dsi->dev: VID_MODE_CFG-------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_MODE_CFG));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_MODE_CFG));
 	p += sprintf(p, "dsi->dev: VID_PKT_SIZE-------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_PKT_SIZE));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_PKT_SIZE));
 	p += sprintf(p, "dsi->dev: VID_NUM_CHUNKS-----:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_NUM_CHUNKS));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_NUM_CHUNKS));
 	p += sprintf(p, "dsi->dev: VID_NULL_SIZE------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_NULL_SIZE));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_NULL_SIZE));
 	p += sprintf(p, "dsi->dev: VID_HSA_TIME-------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_HSA_TIME));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_HSA_TIME));
 	p += sprintf(p, "dsi->dev: VID_HBP_TIME-------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_HBP_TIME));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_HBP_TIME));
 	p += sprintf(p, "dsi->dev: VID_HLINE_TIME-----:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_HLINE_TIME));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_HLINE_TIME));
 	p += sprintf(p, "dsi->dev: VID_VSA_LINES------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VSA_LINES));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VSA_LINES));
 	p += sprintf(p, "dsi->dev: VID_VBP_LINES------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VBP_LINES));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VBP_LINES));
 	p += sprintf(p, "dsi->dev: VID_VFP_LINES------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VFP_LINES));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VFP_LINES));
 	p += sprintf(p, "dsi->dev: VID_VACTIVE_LINES--:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VACTIVE_LINES));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VACTIVE_LINES));
 	p += sprintf(p, "dsi->dev: EDPI_CMD_SIZE------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_EDPI_CMD_SIZE));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_EDPI_CMD_SIZE));
 	p += sprintf(p, "dsi->dev: CMD_MODE_CFG-------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_CMD_MODE_CFG));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_CMD_MODE_CFG));
 	p += sprintf(p, "dsi->dev: GEN_HDR------------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_GEN_HDR));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_GEN_HDR));
 	p += sprintf(p, "dsi->dev: GEN_PLD_DATA-------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_GEN_PLD_DATA));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_GEN_PLD_DATA));
 	p += sprintf(p, "dsi->dev: CMD_PKT_STATUS-----:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_CMD_PKT_STATUS));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_CMD_PKT_STATUS));
 	p += sprintf(p, "dsi->dev: TO_CNT_CFG---------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_TO_CNT_CFG));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_TO_CNT_CFG));
 	p += sprintf(p, "dsi->dev: HS_RD_TO_CNT-------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_HS_RD_TO_CNT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_HS_RD_TO_CNT));
 	p += sprintf(p, "dsi->dev: LP_RD_TO_CNT-------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_LP_RD_TO_CNT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_LP_RD_TO_CNT));
 	p += sprintf(p, "dsi->dev: HS_WR_TO_CNT-------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_HS_WR_TO_CNT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_HS_WR_TO_CNT));
 	p += sprintf(p, "dsi->dev: LP_WR_TO_CNT_CFG---:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_LP_WR_TO_CNT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_LP_WR_TO_CNT));
 	p += sprintf(p, "dsi->dev: BTA_TO_CNT---------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_BTA_TO_CNT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_BTA_TO_CNT));
 	p += sprintf(p, "dsi->dev: SDF_3D-------------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_SDF_3D));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_SDF_3D));
 	p += sprintf(p, "dsi->dev: LPCLK_CTRL---------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_LPCLK_CTRL));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_LPCLK_CTRL));
 	p += sprintf(p, "dsi->dev: PHY_TMR_LPCLK_CFG--:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_TMR_LPCLK_CFG));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_TMR_LPCLK_CFG));
 	p += sprintf(p, "dsi->dev: PHY_TMR_CFG--------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_TMR_CFG));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_TMR_CFG));
 	p += sprintf(p, "dsi->dev: PHY_RSTZ-----------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_RSTZ));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_RSTZ));
 	p += sprintf(p, "dsi->dev: PHY_IF_CFG---------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_IF_CFG));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_IF_CFG));
 	p += sprintf(p, "dsi->dev: PHY_ULPS_CTRL------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_ULPS_CTRL));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_ULPS_CTRL));
 	p += sprintf(p, "dsi->dev: PHY_TX_TRIGGERS----:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_TX_TRIGGERS));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_TX_TRIGGERS));
 	p += sprintf(p, "dsi->dev: PHY_STATUS---------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_STATUS));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_STATUS));
 	p += sprintf(p, "dsi->dev: PHY_TST_CTRL0------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_TST_CTRL0));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_TST_CTRL0));
 	p += sprintf(p, "dsi->dev: PHY_TST_CTRL1------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_TST_CTRL1));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_TST_CTRL1));
 	p += sprintf(p, "dsi->dev: INT_ST0------------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_INT_ST0));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_INT_ST0));
 	p += sprintf(p, "dsi->dev: INT_ST1------------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_INT_ST1));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_INT_ST1));
 	p += sprintf(p, "dsi->dev: INT_MSK0-----------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_INT_MSK0));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_INT_MSK0));
 	p += sprintf(p, "dsi->dev: INT_MSK1-----------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_INT_MSK1));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_INT_MSK1));
 	p += sprintf(p, "dsi->dev: INT_FORCE0---------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_INT_FORCE0));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_INT_FORCE0));
 	p += sprintf(p, "dsi->dev: INT_FORCE1---------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_INT_FORCE1));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_INT_FORCE1));
 	p += sprintf(p, "dsi->dev: VID_SHADOW_CTRL----:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_SHADOW_CTRL));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_SHADOW_CTRL));
 	p += sprintf(p, "dsi->dev: DPI_VCID_ACT-------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_DPI_VCID_ACT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_DPI_VCID_ACT));
 	p += sprintf(p, "dsi->dev: DPI_COLOR_CODING_AC:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_DPI_COLOR_CODING_ACT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_DPI_COLOR_CODING_ACT));
 	p += sprintf(p, "dsi->dev: DPI_LP_CMD_TIM_ACT-:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_DPI_LP_CMD_TIM_ACT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_DPI_LP_CMD_TIM_ACT));
 	p += sprintf(p, "dsi->dev: VID_MODE_CFG_ACT---:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_MODE_CFG_ACT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_MODE_CFG_ACT));
 	p += sprintf(p, "dsi->dev: VID_PKT_SIZE_ACT---:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_PKT_SIZE_ACT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_PKT_SIZE_ACT));
 	p += sprintf(p, "dsi->dev: VID_NUM_CHUNKS_ACT-:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_NUM_CHUNKS_ACT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_NUM_CHUNKS_ACT));
 	p += sprintf(p, "dsi->dev: VID_HSA_TIME_ACT---:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_HSA_TIME_ACT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_HSA_TIME_ACT));
 	p += sprintf(p, "dsi->dev: VID_HBP_TIME_ACT---:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_HBP_TIME_ACT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_HBP_TIME_ACT));
 	p += sprintf(p, "dsi->dev: VID_HLINE_TIME_ACT-:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_HLINE_TIME_ACT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_HLINE_TIME_ACT));
 	p += sprintf(p, "dsi->dev: VID_VSA_LINES_ACT--:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VSA_LINES_ACT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VSA_LINES_ACT));
 	p += sprintf(p, "dsi->dev: VID_VBP_LINES_ACT--:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VBP_LINES_ACT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VBP_LINES_ACT));
 	p += sprintf(p, "dsi->dev: VID_VFP_LINES_ACT--:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VFP_LINES_ACT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VFP_LINES_ACT));
 	p += sprintf(p, "dsi->dev: VID_VACTIVE_LINES_ACT:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_VID_VACTIVE_LINES_ACT));
+		     mipi_dsih_read_word(dsi,
+					 R_DSI_HOST_VID_VACTIVE_LINES_ACT));
 	p += sprintf(p, "dsi->dev: SDF_3D_ACT---------:%08x\n",
-	             mipi_dsih_read_word(dsi, R_DSI_HOST_SDF_3D_ACT));
+		     mipi_dsih_read_word(dsi, R_DSI_HOST_SDF_3D_ACT));
 	return p;
 }
 void dump_dsi_reg(struct dsi_device *dsi)
 {
-
 }
 
-void set_base_dir_tx(struct dsi_device *dsi, void *param)
+static void set_base_dir_tx(struct dsi_device *dsi, void *param)
 {
 	int i = 0;
 	register_config_t phy_direction[] = {
-		{0xb4, 0x02},
-		{0xb8, 0xb0},
-		{0xb8, 0x100b0},
-		{0xb4, 0x00},
-		{0xb8, 0x000b0},
-		{0xb8, 0x0000},
-		{0xb4, 0x02},
-		{0xb4, 0x00}
+		{ 0xb4, 0x02 },
+		{ 0xb8, 0xb0 },
+		{ 0xb8, 0x100b0 },
+		{ 0xb4, 0x00 },
+		{ 0xb8, 0x000b0 },
+		{ 0xb8, 0x0000 },
+		{ 0xb4, 0x02 },
+		{ 0xb4, 0x00 }
 	};
-	i = mipi_dsih_write_register_configuration(dsi, phy_direction,
-	        (sizeof(phy_direction) /
-	         sizeof(register_config_t)));
-	if (i != (sizeof(phy_direction) / sizeof(register_config_t))) {
+	i = mipi_dsih_write_register_configuration(
+		dsi, phy_direction,
+		(sizeof(phy_direction) / sizeof(register_config_t)));
+	if (i != (sizeof(phy_direction) / sizeof(register_config_t)))
 		pr_err("ERROR setting up testchip %d", i);
-	}
 }
 
 static int jz_mipi_update_cfg(struct dsi_device *dsi)
@@ -478,14 +483,14 @@ static int jz_mipi_update_cfg(struct dsi_device *dsi)
 	int ret;
 	int st_mask = 0;
 	int retry = 5;
+
 	ret = jz_dsi_phy_open(dsi);
 	if (ret) {
 		pr_err("open the phy failed!\n");
 		return ret;
 	}
 
-	mipi_dsih_write_word(dsi, R_DSI_HOST_CMD_MODE_CFG,
-	                     0xffffff0);
+	mipi_dsih_write_word(dsi, R_DSI_HOST_CMD_MODE_CFG, 0xffffff0);
 
 	mipi_dsih_dphy_enable_hs_clk(dsi, 0);
 	/*set command mode */
@@ -496,7 +501,7 @@ static int jz_mipi_update_cfg(struct dsi_device *dsi)
 	/*
 	 * jz_dsi_phy_cfg:
 	 * PLL programming, config the output freq to DEFAULT_DATALANE_BPS.
-	 * */
+	 */
 	ret = jz_dsi_phy_cfg(dsi);
 	if (ret) {
 		pr_err("phy configigure failed!\n");
@@ -504,17 +509,18 @@ static int jz_mipi_update_cfg(struct dsi_device *dsi)
 	}
 
 	pr_debug("wait for phy config ready\n");
-	if (dsi->video_config->no_of_lanes == 2) {
+	if (dsi->video_config->no_of_lanes == 2)
 		st_mask = 0x95;
-	} else {
+	else
 		st_mask = 0x15;
-	}
 
 	/*checkout phy clk lock and  clklane, datalane stopstate  */
 	udelay(10);
 	while ((mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_STATUS) & st_mask) !=
-	       st_mask && --retry) {
-		pr_info("phy status = %08x\n", mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_STATUS));
+		       st_mask &&
+	       --retry) {
+		pr_info("phy status = %08x\n",
+			mipi_dsih_read_word(dsi, R_DSI_HOST_PHY_STATUS));
 	}
 
 	if (!retry) {
@@ -533,30 +539,27 @@ int jz_mipi_dsi_set_client(struct dsi_device *dsi, int power)
 	struct mipi_dsim_lcd_device *client_dev = dsi->dsim_lcd_dev;
 
 	switch (power) {
-		case FB_BLANK_POWERDOWN:
-			if (client_drv && client_drv->suspend) {
-				client_drv->suspend(client_dev);
-			}
+	case FB_BLANK_POWERDOWN:
+		if (client_drv && client_drv->suspend)
+			client_drv->suspend(client_dev);
 
-			break;
-		case FB_BLANK_UNBLANK:
-			/* lcd panel power on. */
-			if (client_drv && client_drv->power_on) {
-				client_drv->power_on(client_dev, POWER_ON_LCD);
-			}
+		break;
+	case FB_BLANK_UNBLANK:
+		/* lcd panel power on. */
+		if (client_drv && client_drv->power_on)
+			client_drv->power_on(client_dev, POWER_ON_LCD);
 
-			/* set lcd panel sequence commands. */
-			if (client_drv && client_drv->set_sequence) {
-				client_drv->set_sequence(client_dev);
-			}
+		/* set lcd panel sequence commands. */
+		if (client_drv && client_drv->set_sequence)
+			client_drv->set_sequence(client_dev);
 
-			break;
-		case FB_BLANK_NORMAL:
-			/* TODO. */
-			break;
+		break;
+	case FB_BLANK_NORMAL:
+		/* TODO. */
+		break;
 
-		default:
-			break;
+	default:
+		break;
 	}
 	return 0;
 }
@@ -567,52 +570,47 @@ static int jz_mipi_dsi_blank_mode(struct dsi_device *dsi, int power)
 	struct mipi_dsim_lcd_device *client_dev = dsi->dsim_lcd_dev;
 
 	switch (power) {
-		case FB_BLANK_POWERDOWN:
-			if (dsi->suspended) {
-				return 0;
-			}
+	case FB_BLANK_POWERDOWN:
+		if (dsi->suspended)
+			return 0;
 
-			if (client_drv && client_drv->suspend) {
-				client_drv->suspend(client_dev);
-			}
+		if (client_drv && client_drv->suspend)
+			client_drv->suspend(client_dev);
 
-			jz_dsih_dphy_reset(dsi, 0);
-			jz_dsih_dphy_shutdown(dsi, 0);
-			mipi_dsih_hal_power(dsi, 0);
-			jz_dsih_dphy_clock_en(dsi, 0);
-			clk_disable_unprepare(dsi->clk);
+		jz_dsih_dphy_reset(dsi, 0);
+		jz_dsih_dphy_shutdown(dsi, 0);
+		mipi_dsih_hal_power(dsi, 0);
+		jz_dsih_dphy_clock_en(dsi, 0);
+		clk_disable_unprepare(dsi->clk);
 
-			dsi->state = NOT_INITIALIZED;
-			dsi->suspended = true;
+		dsi->state = NOT_INITIALIZED;
+		dsi->suspended = true;
 
-			break;
-		case FB_BLANK_UNBLANK:
-			if (!dsi->suspended) {
-				return 0;
-			}
+		break;
+	case FB_BLANK_UNBLANK:
+		if (!dsi->suspended)
+			return 0;
 
-			clk_prepare_enable(dsi->clk);
-			jz_mipi_update_cfg(dsi);
+		clk_prepare_enable(dsi->clk);
+		jz_mipi_update_cfg(dsi);
 
-			/* lcd panel power on. */
-			if (client_drv && client_drv->power_on) {
-				client_drv->power_on(client_dev, POWER_ON_LCD);
-			}
+		/* lcd panel power on. */
+		if (client_drv && client_drv->power_on)
+			client_drv->power_on(client_dev, POWER_ON_LCD);
 
-			/* set lcd panel sequence commands. */
-			if (client_drv && client_drv->set_sequence) {
-				client_drv->set_sequence(client_dev);
-			}
+		/* set lcd panel sequence commands. */
+		if (client_drv && client_drv->set_sequence)
+			client_drv->set_sequence(client_dev);
 
-			dsi->suspended = false;
+		dsi->suspended = false;
 
-			break;
-		case FB_BLANK_NORMAL:
-			/* TODO. */
-			break;
+		break;
+	case FB_BLANK_NORMAL:
+		/* TODO. */
+		break;
 
-		default:
-			break;
+	default:
+		break;
 	}
 
 	return 0;
@@ -623,17 +621,17 @@ static int jz_mipi_dsi_ioctl(struct dsi_device *dsi, int cmd)
 	struct mipi_dsim_lcd_driver *client_drv = dsi->dsim_lcd_drv;
 	struct mipi_dsim_lcd_device *client_dev = dsi->dsim_lcd_dev;
 
-	if (client_drv && client_drv->ioctl) {
+	if (client_drv && client_drv->ioctl)
 		client_drv->ioctl(client_dev, cmd);
-	}
 
 	return 0;
 }
 
-int jz_dsi_mode_cfg(struct dsi_device *dsi, int mode)
+static int jz_dsi_mode_cfg(struct dsi_device *dsi, int mode)
 {
 	struct video_config *video_config;
 	struct dsi_config *dsi_config;
+
 	video_config = dsi->video_config;
 	dsi_config = dsi->dsi_config;
 
@@ -643,24 +641,28 @@ int jz_dsi_mode_cfg(struct dsi_device *dsi, int mode)
 		jz_dsi_video_cfg(dsi);
 		jz_dsih_hal_power(dsi, 1);
 	} else {
-		mipi_dsih_write_word(dsi, R_DSI_HOST_EDPI_CMD_SIZE, 1024); /* 当设置太小时, 对于M31传输数据会有卡死的现象??, 这里设置成1024。*/
+		mipi_dsih_write_word(
+			dsi, R_DSI_HOST_EDPI_CMD_SIZE,
+			1024); /* 当设置太小时, 对于M31传输数据会有卡死的现象??, 这里设置成1024。*/
 		mipi_dsih_dphy_enable_hs_clk(dsi, 1);
 		mipi_dsih_dphy_auto_clklane_ctrl(dsi, 1);
 		mipi_dsih_write_word(dsi, R_DSI_HOST_CMD_MODE_CFG, 1);
 
 		/* cmd mode */
 		/* color coding fix to 24bit ???? */
-		mipi_dsih_hal_dpi_frame_ack_en(dsi, video_config->receive_ack_packets);
-		if (video_config->receive_ack_packets) {    /* if ACK is requested, enable BTA, otherwise leave as is */
+		mipi_dsih_hal_dpi_frame_ack_en(
+			dsi, video_config->receive_ack_packets);
+		if (video_config
+			    ->receive_ack_packets) { /* if ACK is requested, enable BTA, otherwise leave as is */
 			mipi_dsih_hal_bta_en(dsi, 1);
 		}
-		if (dsi_config->te_mipi_en) {
+		if (dsi_config->te_mipi_en)
 			mipi_dsih_hal_tear_effect_ack_en(dsi, 1);
-		} else {
+		else
 			mipi_dsih_hal_tear_effect_ack_en(dsi, 0);
-		}
 		mipi_dsih_hal_gen_set_mode(dsi, 1);
-		mipi_dsih_hal_dpi_color_coding(dsi, dsi->video_config->color_coding);
+		mipi_dsih_hal_dpi_color_coding(dsi,
+					       dsi->video_config->color_coding);
 	}
 
 	return 0;
@@ -668,34 +670,32 @@ int jz_dsi_mode_cfg(struct dsi_device *dsi, int mode)
 
 static int jz_dsi_query_te(struct dsi_device *dsi)
 {
-	struct dsi_cmd_packet set_tear_on = {0x15, 0x35, 0x00};
+	struct dsi_cmd_packet set_tear_on = { 0x15, 0x35, 0x00 };
 	/* unsigned int cmd_mode_cfg; */
 
-	if (!dsi->dsi_config->te_mipi_en) {
+	if (!dsi->dsi_config->te_mipi_en)
 		return 0;
-	}
 
 	//return 0;
 
 	/* According to DSI host spec. */
 	/*
-	Tearing effect request must always be triggered by a set_tear_on
-	command in the DWC_mipi_dsi_host implementation
-	*/
+	 * Tearing effect request must always be triggered by a set_tear_on
+	 * command in the DWC_mipi_dsi_host implementation
+	 */
 	write_command(dsi, set_tear_on);
 
 	return 0;
-
 }
 
 /* define MIPI-DSI Master operations. */
 static struct dsi_master_ops jz_master_ops = {
-	.video_cfg      = jz_dsi_video_cfg,
-	.mode_cfg       = jz_dsi_mode_cfg,
-	.cmd_write      = write_command,    /*jz_dsi_wr_data, */
-	.query_te       = jz_dsi_query_te,
-	.cmd_read       = read_command, /*jz_dsi_rd_data, */
-	.ioctl          = jz_mipi_dsi_ioctl,
+	.video_cfg = jz_dsi_video_cfg,
+	.mode_cfg = jz_dsi_mode_cfg,
+	.cmd_write = write_command, /*jz_dsi_wr_data, */
+	.query_te = jz_dsi_query_te,
+	.cmd_read = read_command, /*jz_dsi_rd_data, */
+	.ioctl = jz_mipi_dsi_ioctl,
 	.set_blank_mode = jz_mipi_dsi_blank_mode,
 };
 
@@ -723,8 +723,8 @@ int mipi_dsi_register_lcd_device(struct mipi_dsim_lcd_device *lcd_dev)
 	return 0;
 }
 EXPORT_SYMBOL(mipi_dsi_register_lcd_device);
-static struct mipi_dsim_ddi *mipi_dsi_find_lcd_device(
-    struct mipi_dsim_lcd_driver *lcd_drv)
+static struct mipi_dsim_ddi *
+mipi_dsi_find_lcd_device(struct mipi_dsim_lcd_driver *lcd_drv)
 {
 	struct mipi_dsim_ddi *dsim_ddi, *next;
 	struct mipi_dsim_lcd_device *lcd_dev;
@@ -732,14 +732,12 @@ static struct mipi_dsim_ddi *mipi_dsi_find_lcd_device(
 	mutex_lock(&mipi_dsim_lock);
 
 	list_for_each_entry_safe(dsim_ddi, next, &dsim_ddi_list, list) {
-		if (!dsim_ddi) {
+		if (!dsim_ddi)
 			goto out;
-		}
 
 		lcd_dev = dsim_ddi->dsim_lcd_dev;
-		if (!lcd_dev) {
+		if (!lcd_dev)
 			continue;
-		}
 
 		if ((strcmp(lcd_drv->name, lcd_dev->name)) == 0) {
 			/**
@@ -780,10 +778,9 @@ int mipi_dsi_register_lcd_driver(struct mipi_dsim_lcd_driver *lcd_drv)
 	dsim_ddi->dsim_lcd_drv = lcd_drv;
 
 	pr_info("registered panel driver(%s) to mipi-dsi driver.\n",
-	        lcd_drv->name);
+		lcd_drv->name);
 
 	return 0;
-
 }
 EXPORT_SYMBOL(mipi_dsi_register_lcd_driver);
 
@@ -794,9 +791,8 @@ int mipi_dsi_lcd_query_status(struct dsi_device *dsi)
 	struct mipi_dsim_lcd_driver *lcd_drv = dsi->dsim_lcd_drv;
 	struct mipi_dsim_lcd_device *lcd_dev = dsi->dsim_lcd_dev;
 
-	if (lcd_drv && lcd_drv->query_status) {
+	if (lcd_drv && lcd_drv->query_status)
 		ret = lcd_drv->query_status(lcd_dev);
-	}
 
 	return ret;
 }
@@ -808,21 +804,18 @@ int mipi_dsi_lcd_set_display_on(struct dsi_device *dsi, int en)
 	struct mipi_dsim_lcd_driver *lcd_drv = dsi->dsim_lcd_drv;
 	struct mipi_dsim_lcd_device *lcd_dev = dsi->dsim_lcd_dev;
 
-	if (lcd_drv && lcd_drv->set_display_on) {
+	if (lcd_drv && lcd_drv->set_display_on)
 		ret = lcd_drv->set_display_on(lcd_dev, en);
-	}
 
 	return ret;
 }
 
 static void dummy_release(struct device *dev)
 {
-
 }
 
-static struct mipi_dsim_ddi *mipi_dsi_bind_lcd_ddi(
-    struct dsi_device *dsim,
-    const char *name)
+static struct mipi_dsim_ddi *mipi_dsi_bind_lcd_ddi(struct dsi_device *dsim,
+						   const char *name)
 {
 	struct mipi_dsim_ddi *dsim_ddi, *next;
 	struct mipi_dsim_lcd_driver *lcd_drv;
@@ -836,7 +829,7 @@ static struct mipi_dsim_ddi *mipi_dsi_bind_lcd_ddi(
 		lcd_dev = dsim_ddi->dsim_lcd_dev;
 
 		pr_debug("dsi->dev: lcd_drv->name  = %s, name = %s\n",
-		         lcd_drv->name, name);
+			 lcd_drv->name, name);
 		if ((strcmp(lcd_drv->name, name) == 0)) {
 			lcd_dev->master = dsim;
 
@@ -858,9 +851,8 @@ static struct mipi_dsim_ddi *mipi_dsi_bind_lcd_ddi(
 			mutex_unlock(&dsim->lock);
 
 			return dsim_ddi;
-		} else {
-			pr_err("dsi->dev: lcd_drv->name is different with fb name\n");
 		}
+		pr_err("dsi->dev: lcd_drv->name is different with fb name\n");
 	}
 
 	mutex_unlock(&dsim->lock);
@@ -868,7 +860,8 @@ static struct mipi_dsim_ddi *mipi_dsi_bind_lcd_ddi(
 	return NULL;
 }
 
-static struct mipi_dsim_ddi *mipi_dsi_unbind_lcd_ddi(struct dsi_device *dsim, const char *name)
+static struct mipi_dsim_ddi *mipi_dsi_unbind_lcd_ddi(struct dsi_device *dsim,
+						     const char *name)
 {
 	struct mipi_dsim_ddi *dsim_ddi, *next;
 	struct mipi_dsim_lcd_driver *lcd_drv;
@@ -876,14 +869,12 @@ static struct mipi_dsim_ddi *mipi_dsi_unbind_lcd_ddi(struct dsi_device *dsim, co
 
 	mutex_lock(&dsim->lock);
 	list_for_each_entry_safe(dsim_ddi, next, &dsim_ddi_list, list) {
-
 		lcd_drv = dsim_ddi->dsim_lcd_drv;
 		lcd_dev = dsim_ddi->dsim_lcd_dev;
 
 		pr_debug("dsi->dev: lcd_drv->name  = %s, name = %s\n",
-		         lcd_drv->name, name);
+			 lcd_drv->name, name);
 		if ((strcmp(lcd_drv->name, name) == 0)) {
-
 			device_unregister(&lcd_dev->dev);
 
 			/*TODO:*/
@@ -893,9 +884,8 @@ static struct mipi_dsim_ddi *mipi_dsi_unbind_lcd_ddi(struct dsi_device *dsim, co
 			mutex_unlock(&dsim->lock);
 
 			return dsim_ddi;
-		} else {
-			pr_err("dsi->dev: lcd_drv->name is different with fb name\n");
 		}
+		pr_err("dsi->dev: lcd_drv->name is different with fb name\n");
 	}
 
 	mutex_unlock(&dsim->lock);
@@ -907,18 +897,19 @@ struct dsi_device *jz_lvds_init(struct jzdsi_data *pdata, int panel_type)
 {
 	struct dsi_device *dsi;
 	int ret = -1;
-	dsi = (struct dsi_device *)kzalloc(sizeof(struct dsi_device), GFP_KERNEL);
+
+	dsi = (struct dsi_device *)kzalloc(sizeof(struct dsi_device),
+					   GFP_KERNEL);
 	if (!dsi) {
 		pr_err("dsi->dev: failed to allocate dsi object.\n");
 		ret = -ENOMEM;
 		goto err_dsi;
 	}
 
-	if (panel_type == LCD_TYPE_LVDS_VESA) {
+	if (panel_type == LCD_TYPE_LVDS_VESA)
 		dsi->phy_mode = DSIPHY_LVDS_VESA_MODE;
-	} else {
+	else
 		dsi->phy_mode = DSIPHY_LVDS_JEIDA_MODE;
-	}
 
 	dsi->video_config = &(pdata->video_config);
 	//dsi->video_config->h_polarity = pdata->modes->sync & FB_SYNC_HOR_HIGH_ACT;
@@ -926,12 +917,16 @@ struct dsi_device *jz_lvds_init(struct jzdsi_data *pdata, int panel_type)
 	dsi->video_config->h_active_pixels = pdata->modes->xres;
 	dsi->video_config->h_sync_pixels = pdata->modes->hsync_len;
 	dsi->video_config->h_back_porch_pixels = pdata->modes->left_margin;
-	dsi->video_config->h_total_pixels = pdata->modes->xres + pdata->modes->hsync_len + pdata->modes->left_margin + pdata->modes->right_margin;
+	dsi->video_config->h_total_pixels =
+		pdata->modes->xres + pdata->modes->hsync_len +
+		pdata->modes->left_margin + pdata->modes->right_margin;
 	dsi->video_config->v_active_lines = pdata->modes->yres;
 	//dsi->video_config->v_polarity =  pdata->modes->sync & FB_SYNC_VERT_HIGH_ACT;
 	dsi->video_config->v_sync_lines = pdata->modes->vsync_len;
 	dsi->video_config->v_back_porch_lines = pdata->modes->upper_margin;
-	dsi->video_config->v_total_lines = pdata->modes->yres + pdata->modes->upper_margin + pdata->modes->lower_margin + pdata->modes->vsync_len;
+	dsi->video_config->v_total_lines =
+		pdata->modes->yres + pdata->modes->upper_margin +
+		pdata->modes->lower_margin + pdata->modes->vsync_len;
 
 	dsi->clk = clk_get(NULL, "gate_dsi");
 	if (IS_ERR(dsi->clk)) {
@@ -957,39 +952,51 @@ err_get_clk:
 	kfree(dsi);
 err_dsi:
 	return NULL;
-
 }
 int dsi_change_video_config(struct dsi_device *dsi, struct lcd_panel *panel)
 {
-	struct jzdsi_data *pdata = &panel->dsi_pdata[panel->cur_active_videomode];
+	struct jzdsi_data *pdata =
+		&panel->dsi_pdata[panel->cur_active_videomode];
 	dsi->video_config = &(pdata->video_config);
 	dsi->video_config->pixel_clock = PICOS2KHZ(pdata->modes->pixclock);
-	dsi->video_config->h_polarity = pdata->modes->sync & FB_SYNC_HOR_HIGH_ACT;
+	dsi->video_config->h_polarity = pdata->modes->sync &
+					FB_SYNC_HOR_HIGH_ACT;
 	dsi->video_config->h_active_pixels = pdata->modes->xres;
 	dsi->video_config->h_sync_pixels = pdata->modes->hsync_len;
 	dsi->video_config->h_back_porch_pixels = pdata->modes->left_margin;
-	dsi->video_config->h_total_pixels = pdata->modes->xres + pdata->modes->hsync_len + pdata->modes->left_margin + pdata->modes->right_margin;
+	dsi->video_config->h_total_pixels =
+		pdata->modes->xres + pdata->modes->hsync_len +
+		pdata->modes->left_margin + pdata->modes->right_margin;
 	dsi->video_config->v_active_lines = pdata->modes->yres;
-	dsi->video_config->v_polarity =  pdata->modes->sync & FB_SYNC_VERT_HIGH_ACT;
+	dsi->video_config->v_polarity = pdata->modes->sync &
+					FB_SYNC_VERT_HIGH_ACT;
 	dsi->video_config->v_sync_lines = pdata->modes->vsync_len;
 	dsi->video_config->v_back_porch_lines = pdata->modes->upper_margin;
-	dsi->video_config->v_total_lines = pdata->modes->yres + pdata->modes->upper_margin + pdata->modes->lower_margin + pdata->modes->vsync_len;
+	dsi->video_config->v_total_lines =
+		pdata->modes->yres + pdata->modes->upper_margin +
+		pdata->modes->lower_margin + pdata->modes->vsync_len;
 	if (!dsi->video_config->byte_clock) {
-		dsi->video_config->byte_clock = dsi->video_config->pixel_clock * (pdata->bpp_info / 8) / dsi->video_config->no_of_lanes;
-		dsi->video_config->byte_clock = dsi->video_config->byte_clock * 3 / 2;  // KHz
+		dsi->video_config->byte_clock = dsi->video_config->pixel_clock *
+						(pdata->bpp_info / 8) /
+						dsi->video_config->no_of_lanes;
+		dsi->video_config->byte_clock =
+			dsi->video_config->byte_clock * 3 / 2; // KHz
 	}
 
-	if (dsi->video_config->byte_clock * 8 > dsi->dsi_config->max_bps * 1000) {
-		dsi->video_config->byte_clock = dsi->dsi_config->max_bps * 1000 / 8;
+	if (dsi->video_config->byte_clock * 8 >
+	    dsi->dsi_config->max_bps * 1000) {
+		dsi->video_config->byte_clock =
+			dsi->dsi_config->max_bps * 1000 / 8;
 		pr_err("+++++++++++++warning: DATALANE_BPS is over lcd max_bps allowed ,auto set it lcd max_bps\n");
 	}
 
 	dsi->real_mipiclk = dsi->video_config->byte_clock * 8 * 1000;
 	/*dsi->video_config->byte_clock = dsi->video_config->pixel_clock / 4;*/
 
-	pr_debug("%s, %d byte_clock %d KHz, pixel_clock:%d KHz\n", __func__, __LINE__, dsi->video_config->byte_clock, dsi->video_config->pixel_clock);
+	pr_debug("%s, %d byte_clock %d KHz, pixel_clock:%d KHz\n", __func__,
+		 __LINE__, dsi->video_config->byte_clock,
+		 dsi->video_config->pixel_clock);
 	return 0;
-
 }
 
 irqreturn_t dsi_irq_handler(int irq, void *data)
@@ -998,12 +1005,12 @@ irqreturn_t dsi_irq_handler(int irq, void *data)
 	struct dsi_device *dsi = dctrl->dsi;
 	int irq_flag0 = 0;
 	int irq_flag1 = 0;
+
 	irq_flag0 = mipi_dsih_hal_error_status_0(dsi, INT_ST0_ALL);
 	irq_flag1 = mipi_dsih_hal_error_status_1(dsi, INT_ST1_ALL);
 
-	if (atomic_read(&dsi->need_recovery)) {
+	if (atomic_read(&dsi->need_recovery))
 		return IRQ_HANDLED;
-	}
 	spin_lock(&dsi->irq_lock);
 	if (irq_flag0 & ACK_WITH_ERR_0) {
 		printk("SoT error from the Acknowledge error report!!!\n");
@@ -1171,9 +1178,11 @@ struct dsi_device *jzdsi_init(struct jzdsi_data *pdata)
 	struct dsi_phy *dsi_phy;
 	struct mipi_dsim_ddi *dsim_ddi;
 	int ret = -EINVAL;
+
 	pr_debug("entry %s()\n", __func__);
 
-	dsi = (struct dsi_device *)kzalloc(sizeof(struct dsi_device), GFP_KERNEL);
+	dsi = (struct dsi_device *)kzalloc(sizeof(struct dsi_device),
+					   GFP_KERNEL);
 	if (!dsi) {
 		pr_err("dsi->dev: failed to allocate dsi object.\n");
 		ret = -ENOMEM;
@@ -1194,48 +1203,66 @@ struct dsi_device *jzdsi_init(struct jzdsi_data *pdata)
 	dsi->dsi_phy = dsi_phy;
 	dsi->video_config = &(pdata->video_config);
 	dsi->video_config->pixel_clock = PICOS2KHZ(pdata->modes->pixclock);
-	dsi->video_config->h_polarity = pdata->modes->sync & FB_SYNC_HOR_HIGH_ACT;
+	dsi->video_config->h_polarity = pdata->modes->sync &
+					FB_SYNC_HOR_HIGH_ACT;
 	dsi->video_config->h_active_pixels = pdata->modes->xres;
 	dsi->video_config->h_sync_pixels = pdata->modes->hsync_len;
 	dsi->video_config->h_back_porch_pixels = pdata->modes->left_margin;
-	dsi->video_config->h_total_pixels = pdata->modes->xres + pdata->modes->hsync_len + pdata->modes->left_margin + pdata->modes->right_margin;
+	dsi->video_config->h_total_pixels =
+		pdata->modes->xres + pdata->modes->hsync_len +
+		pdata->modes->left_margin + pdata->modes->right_margin;
 	dsi->video_config->v_active_lines = pdata->modes->yres;
-	dsi->video_config->v_polarity =  pdata->modes->sync & FB_SYNC_VERT_HIGH_ACT;
+	dsi->video_config->v_polarity = pdata->modes->sync &
+					FB_SYNC_VERT_HIGH_ACT;
 	dsi->video_config->v_sync_lines = pdata->modes->vsync_len;
 	dsi->video_config->v_back_porch_lines = pdata->modes->upper_margin;
-	dsi->video_config->v_total_lines = pdata->modes->yres + pdata->modes->upper_margin + pdata->modes->lower_margin + pdata->modes->vsync_len;
+	dsi->video_config->v_total_lines =
+		pdata->modes->yres + pdata->modes->upper_margin +
+		pdata->modes->lower_margin + pdata->modes->vsync_len;
 
-	pr_debug("dsi->video_config->h_total_pixels: %d\n", dsi->video_config->h_total_pixels);
-	pr_debug("dsi->video_config->v_total_lines: %d\n", dsi->video_config->v_total_lines);
+	pr_debug("dsi->video_config->h_total_pixels: %d\n",
+		 dsi->video_config->h_total_pixels);
+	pr_debug("dsi->video_config->v_total_lines: %d\n",
+		 dsi->video_config->v_total_lines);
 	pr_debug("jzfb_pdata.modes->refresh: %d\n", pdata->modes->refresh);
 	pr_debug("jzfb_pdata.bpp: %d\n", pdata->bpp_info);
-	pr_debug("dsi->video_config->no_of_lanes: %d\n", dsi->video_config->no_of_lanes);
-	pr_debug("---dsi->video_config->byte_clock: %d\n", dsi->video_config->byte_clock);
+	pr_debug("dsi->video_config->no_of_lanes: %d\n",
+		 dsi->video_config->no_of_lanes);
+	pr_debug("---dsi->video_config->byte_clock: %d\n",
+		 dsi->video_config->byte_clock);
 
 	if (!dsi->video_config->byte_clock) {
-		dsi->video_config->byte_clock = dsi->video_config->pixel_clock * (pdata->bpp_info / 8) / dsi->video_config->no_of_lanes;
-		dsi->video_config->byte_clock = dsi->video_config->byte_clock * 3 / 2;  // KHz
+		dsi->video_config->byte_clock = dsi->video_config->pixel_clock *
+						(pdata->bpp_info / 8) /
+						dsi->video_config->no_of_lanes;
+		dsi->video_config->byte_clock =
+			dsi->video_config->byte_clock * 3 / 2; // KHz
 	}
 
-	if (dsi->video_config->byte_clock * 8 > dsi->dsi_config->max_bps * 1000) {
-		dsi->video_config->byte_clock = dsi->dsi_config->max_bps * 1000 / 8;
+	if (dsi->video_config->byte_clock * 8 >
+	    dsi->dsi_config->max_bps * 1000) {
+		dsi->video_config->byte_clock =
+			dsi->dsi_config->max_bps * 1000 / 8;
 		pr_err("+++++++++++++warning: DATALANE_BPS is over lcd max_bps allowed ,auto set it lcd max_bps\n");
 	}
 
 	dsi->real_mipiclk = dsi->video_config->byte_clock * 8 * 1000;
 	/*dsi->video_config->byte_clock = dsi->video_config->pixel_clock / 4;*/
 
-	pr_debug("%s, %d byte_clock %d KHz, pixel_clock:%d KHz\n", __func__, __LINE__, dsi->video_config->byte_clock, dsi->video_config->pixel_clock);
+	pr_debug("%s, %d byte_clock %d KHz, pixel_clock:%d KHz\n", __func__,
+		 __LINE__, dsi->video_config->byte_clock,
+		 dsi->video_config->pixel_clock);
 
 	if (dsi->video_config->byte_clock < 26000) {
-		printk("byte clock %d should at least 26MHz, tx escaple clk should between 13MHz to 20MHz\n", dsi->video_config->byte_clock);
+		printk("byte clock %d should at least 26MHz, tx escaple clk should between 13MHz to 20MHz\n",
+		       dsi->video_config->byte_clock);
 	}
 
 	// Tlpx 50ns ~ 75ns
-	dsi->tx_escape_div = (dsi->video_config->byte_clock + 19999) / 20000; // 50ns
-	if (dsi->tx_escape_div < 2) {
+	dsi->tx_escape_div =
+		(dsi->video_config->byte_clock + 19999) / 20000; // 50ns
+	if (dsi->tx_escape_div < 2)
 		printk("tx escape clk set error\n");
-	}
 
 	dsi->master_ops = &jz_master_ops;
 
@@ -1268,17 +1295,19 @@ struct dsi_device *jzdsi_init(struct jzdsi_data *pdata)
 	if (mipi_dsih_hal_get_power(dsi)) {
 		dsi->state = UBOOT_INITIALIZED;
 	} else {
-		dsi->state = NOT_INITIALIZED; /*must be here for set_sequence function*/
+		dsi->state =
+			NOT_INITIALIZED; /*must be here for set_sequence function*/
 	}
 
 	if (dsi->state != UBOOT_INITIALIZED) {
 		ret = jz_mipi_update_cfg(dsi);
-		if (ret) {
+		if (ret)
 			goto err_dsi_init;
-		}
 
-		if (dsim_ddi->dsim_lcd_drv && dsim_ddi->dsim_lcd_drv->probe_dev_id) {
-			ret = dsim_ddi->dsim_lcd_drv->probe_dev_id(dsim_ddi->dsim_lcd_dev);
+		if (dsim_ddi->dsim_lcd_drv &&
+		    dsim_ddi->dsim_lcd_drv->probe_dev_id) {
+			ret = dsim_ddi->dsim_lcd_drv->probe_dev_id(
+				dsim_ddi->dsim_lcd_dev);
 			if (ret < 0) {
 				pr_err("Failed to probe_dev_id dsi lcd panel!\n");
 				goto err_lcd_probe;
@@ -1286,7 +1315,8 @@ struct dsi_device *jzdsi_init(struct jzdsi_data *pdata)
 		}
 
 		if (dsim_ddi->dsim_lcd_drv && dsim_ddi->dsim_lcd_drv->probe) {
-			ret = dsim_ddi->dsim_lcd_drv->probe(dsim_ddi->dsim_lcd_dev);
+			ret = dsim_ddi->dsim_lcd_drv->probe(
+				dsim_ddi->dsim_lcd_dev);
 			if (ret < 0) {
 				pr_err("Failed to probe dsi lcd panel!\n");
 				goto err_lcd_probe;
@@ -1295,10 +1325,12 @@ struct dsi_device *jzdsi_init(struct jzdsi_data *pdata)
 
 		if (dsim_ddi->dsim_lcd_drv) {
 			if (dsim_ddi->dsim_lcd_drv->power_on) {
-				dsim_ddi->dsim_lcd_drv->power_on(dsim_ddi->dsim_lcd_dev, 1);
+				dsim_ddi->dsim_lcd_drv->power_on(
+					dsim_ddi->dsim_lcd_dev, 1);
 			}
 			if (dsim_ddi->dsim_lcd_drv->set_sequence) {
-				dsim_ddi->dsim_lcd_drv->set_sequence(dsim_ddi->dsim_lcd_dev);
+				dsim_ddi->dsim_lcd_drv->set_sequence(
+					dsim_ddi->dsim_lcd_dev);
 			}
 		} else {
 			pr_err("lcd mipi panel init failed!\n");
@@ -1307,20 +1339,21 @@ struct dsi_device *jzdsi_init(struct jzdsi_data *pdata)
 		/* jz_mipi_dsi_init_interrupt(dsi); */
 	} else {
 		if (dsim_ddi->dsim_lcd_drv && dsim_ddi->dsim_lcd_drv->probe) {
-			ret = dsim_ddi->dsim_lcd_drv->probe(dsim_ddi->dsim_lcd_dev);
+			ret = dsim_ddi->dsim_lcd_drv->probe(
+				dsim_ddi->dsim_lcd_dev);
 			if (ret < 0) {
 				pr_err("Failed to probe dsi lcd panel!\n");
 
 				goto err_lcd_probe;
 			}
 		}
-
 	}
 
 	dsi->suspended = false;
 	atomic_set(&dsi->need_recovery, 0);
 #ifdef CONFIG_DSI_DPI_DEBUG /*test pattern */
 	unsigned int tmp = 0;
+
 	jz_dsi_video_cfg(dsi);
 
 	tmp = mipi_dsih_read_word(dsi, R_DSI_HOST_VID_MODE_CFG);
@@ -1351,6 +1384,7 @@ err_dsi:
 void jzdsi_remove(struct dsi_device *dsi)
 {
 	struct dsi_phy *dsi_phy;
+
 	dsi_phy = dsi->dsi_phy;
 
 	iounmap((void __iomem *)dsi->address);

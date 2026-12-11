@@ -5,6 +5,7 @@
 #include <linux/io.h>
 #include <soc/base.h>
 #include <soc/gpio.h>
+#include <ingenic-pinctrl.h>
 
 #define GPIO_PORT_OFF    0x1000
 
@@ -248,8 +249,6 @@ struct gpio_set {
 	gpio_cb multi;
 };
 
-unsigned long ingenic_pinctrl_lock(int port);
-void ingenic_pinctrl_unlock(int port, unsigned long flags);
 
 int jzgpio_set_func(int port, enum gpio_function func, unsigned long pins)
 {

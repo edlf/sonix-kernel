@@ -19,14 +19,14 @@ static int clk_cgu_wait(void __iomem *reg, u8 shift)
 {
 	unsigned int timeout = 0xfffff;
 
-	while (((readl(reg) >> shift) & 1) && --timeout);
+	while (((readl(reg) >> shift) & 1) && --timeout)
+		;
 	if (!timeout) {
 		printk("WARNING : why cannot wait cgu stable ???\n");
 		return -ETIMEDOUT;
 	} else {
 		return 0;
 	}
-
 }
 
 static int cgu_divider_enable(struct clk_cgu_divider *cgu_div)
@@ -45,9 +45,8 @@ static int cgu_divider_enable(struct clk_cgu_divider *cgu_div)
 	writel(val, cgu_div->div.reg);
 
 	ret = clk_cgu_wait(cgu_div->div.reg, cgu_div->busy_shift);
-	if (ret < 0) {
+	if (ret < 0)
 		printk("wait cgu stable timeout!\n");
-	}
 
 	val &= ~(1 << ce);
 	writel(val, cgu_div->div.reg);
@@ -71,7 +70,6 @@ static void cgu_divider_disable(struct clk_cgu_divider *cgu_div)
 
 	val &= ~(1 << ce);
 	writel(val, cgu_div->div.reg);
-
 }
 
 static inline struct clk_cgu_divider *to_clk_cgu_divider(struct clk_hw *hw)
@@ -82,7 +80,7 @@ static inline struct clk_cgu_divider *to_clk_cgu_divider(struct clk_hw *hw)
 }
 
 static unsigned long clk_cgu_divider_recalc_rate(struct clk_hw *hw,
-        unsigned long parent_rate)
+						 unsigned long parent_rate)
 {
 	struct clk_cgu_divider *cgu_div = to_clk_cgu_divider(hw);
 
@@ -98,23 +96,22 @@ static int clk_cgu_divider_determine_rate(struct clk_hw *hw,
 	return cgu_div->div_ops->determine_rate(&cgu_div->div.hw, req);
 }
 
-static int clk_cgu_divider_set_rate(struct clk_hw *hw, unsigned long rate, unsigned long parent_rate)
+static int clk_cgu_divider_set_rate(struct clk_hw *hw, unsigned long rate,
+				    unsigned long parent_rate)
 {
 	struct clk_cgu_divider *cgu_div = to_clk_cgu_divider(hw);
 	int ret;
 	unsigned long flags = 0;
 
-	if (cgu_div->lock) {
+	if (cgu_div->lock)
 		spin_lock_irqsave(cgu_div->lock, flags);
-	}
 
 	ret = cgu_div->div_ops->set_rate(&cgu_div->div.hw, rate, parent_rate);
 
 	cgu_divider_enable(cgu_div);
 
-	if (cgu_div->lock) {
+	if (cgu_div->lock)
 		spin_unlock_irqrestore(cgu_div->lock, flags);
-	}
 
 	return ret;
 }
@@ -124,16 +121,13 @@ static void clk_cgu_divider_disable(struct clk_hw *hw)
 	struct clk_cgu_divider *cgu_div = to_clk_cgu_divider(hw);
 	unsigned long flags = 0;
 
-	if (cgu_div->lock) {
+	if (cgu_div->lock)
 		spin_lock_irqsave(cgu_div->lock, flags);
-	}
 
 	cgu_divider_disable(cgu_div);
 
-	if (cgu_div->lock) {
+	if (cgu_div->lock)
 		spin_unlock_irqrestore(cgu_div->lock, flags);
-	}
-
 }
 
 static int clk_cgu_divider_enable(struct clk_hw *hw)
@@ -141,15 +135,13 @@ static int clk_cgu_divider_enable(struct clk_hw *hw)
 	struct clk_cgu_divider *cgu_div = to_clk_cgu_divider(hw);
 	unsigned long flags = 0;
 
-	if (cgu_div->lock) {
+	if (cgu_div->lock)
 		spin_lock_irqsave(cgu_div->lock, flags);
-	}
 
 	cgu_divider_enable(cgu_div);
 
-	if (cgu_div->lock) {
+	if (cgu_div->lock)
 		spin_unlock_irqrestore(cgu_div->lock, flags);
-	}
 
 	return 0;
 }
@@ -162,21 +154,20 @@ static struct clk_ops clk_cgu_divider_ops = {
 	.disable = clk_cgu_divider_disable,
 };
 
-struct clk *_register_cgu_divider(struct device *dev, const char *name,
-                                  const char *parent_name, unsigned long flags,
-                                  void __iomem *reg, u8 shift, u8 width, u8 busy_shift,
-                                  int en_shift, u8 stop_shift, u8 clk_divider_flags,
-                                  const struct clk_div_table *table,
-                                  spinlock_t *lock)
+static struct clk *
+_register_cgu_divider(struct device *dev, const char *name,
+		      const char *parent_name, unsigned long flags,
+		      void __iomem *reg, u8 shift, u8 width, u8 busy_shift,
+		      int en_shift, u8 stop_shift, u8 clk_divider_flags,
+		      const struct clk_div_table *table, spinlock_t *lock)
 {
 	struct clk_cgu_divider *cgu_div;
 	struct clk *clk;
 	struct clk_init_data init;
 
 	cgu_div = kzalloc(sizeof(*cgu_div), GFP_KERNEL);
-	if (!cgu_div) {
+	if (!cgu_div)
 		return ERR_PTR(-ENOMEM);
-	}
 
 	init.name = name;
 	init.ops = &clk_cgu_divider_ops;
@@ -193,7 +184,8 @@ struct clk *_register_cgu_divider(struct device *dev, const char *name,
 	cgu_div->div.shift = shift;
 	cgu_div->div.width = width;
 	//cgu_div->div.lock = lock;
-	cgu_div->div.lock = NULL;   /* keep common block unlocked. add lock in this file */
+	/* keep common block unlocked. add lock in this file */
+	cgu_div->div.lock = NULL;
 	cgu_div->div.table = table;
 	cgu_div->div.flags = clk_divider_flags;
 	cgu_div->div_ops = &clk_divider_ops;
@@ -201,9 +193,8 @@ struct clk *_register_cgu_divider(struct device *dev, const char *name,
 	cgu_div->div.hw.init = &init;
 
 	clk = clk_register(dev, &cgu_div->div.hw);
-	if (IS_ERR(clk)) {
+	if (IS_ERR(clk))
 		kfree(cgu_div);
-	}
 
 	return clk;
 }
@@ -223,15 +214,15 @@ struct clk *_register_cgu_divider(struct device *dev, const char *name,
  * @table: array of divider/value pairs ending with a div set to 0
  * @lock: shared register lock for this clock
  */
-struct clk *clk_register_cgu_divider_table(struct device *dev, const char *name,
-        const char *parent_name, unsigned long flags,
-        void __iomem *reg, u8 shift, u8 width, u8 busy_shift,
-        int en_shift, u8 stop_shift, u8 clk_divider_flags,
-        const struct clk_div_table *table,
-        spinlock_t *lock)
+struct clk *clk_register_cgu_divider_table(
+	struct device *dev, const char *name, const char *parent_name,
+	unsigned long flags, void __iomem *reg, u8 shift, u8 width,
+	u8 busy_shift, int en_shift, u8 stop_shift, u8 clk_divider_flags,
+	const struct clk_div_table *table, spinlock_t *lock)
 {
 	return _register_cgu_divider(dev, name, parent_name, flags, reg, shift,
-	                             width, busy_shift, en_shift, stop_shift, clk_divider_flags, table, lock);
+				     width, busy_shift, en_shift, stop_shift,
+				     clk_divider_flags, table, lock);
 }
 
 /**
@@ -248,10 +239,13 @@ struct clk *clk_register_cgu_divider_table(struct device *dev, const char *name,
  * @lock: shared register lock for this clock
  */
 struct clk *clk_register_cgu_divider(struct device *dev, const char *name,
-                                     const char *parent_name, unsigned long flags,
-                                     void __iomem *reg, u8 shift, u8 width, u8 busy_shift,
-                                     int en_shift, u8 stop_shift,
-                                     u8 clk_divider_flags, spinlock_t *lock)
+				     const char *parent_name,
+				     unsigned long flags, void __iomem *reg,
+				     u8 shift, u8 width, u8 busy_shift,
+				     int en_shift, u8 stop_shift,
+				     u8 clk_divider_flags, spinlock_t *lock)
 {
-	return _register_cgu_divider(dev, name, parent_name, flags, reg, shift, width, busy_shift, en_shift, stop_shift, clk_divider_flags, NULL, lock);
+	return _register_cgu_divider(dev, name, parent_name, flags, reg, shift,
+				     width, busy_shift, en_shift, stop_shift,
+				     clk_divider_flags, NULL, lock);
 }

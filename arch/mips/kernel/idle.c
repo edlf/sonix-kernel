@@ -52,7 +52,7 @@ void __cpuidle r4k_wait_irqoff(void)
 		"	.set	pop		\n");
 }
 
-void ingenic_wait_irqoff(void)
+static void ingenic_wait_irqoff(void)
 {
 	WARN_ON_ONCE(!raw_irqs_disabled());
 	if (!need_resched())

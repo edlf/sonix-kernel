@@ -25,6 +25,7 @@
 #include <sound/soc-dai.h>
 #include <linux/slab.h>
 #include "asoc-pcm.h"
+#include "asoc-dma.h"
 
 static int ingenic_pcm_debug = 0;
 module_param(ingenic_pcm_debug, int, 0644);
@@ -361,8 +362,6 @@ static const struct snd_soc_component_driver ingenic_pcm_component = {
 	.name       = "ingenic-pcm",
 };
 
-extern int ingenic_dma_pcm_register(struct device *dev,  const struct snd_dmaengine_pcm_config *config, struct ingenic_dma_pcm *ingenic_pcm);
-extern void ingenic_dma_pcm_unregister(struct ingenic_dma_pcm *ingenic_pcm);
 static int ingenic_pcm_platfrom_probe(struct platform_device *pdev)
 {
 	struct ingenic_pcm *ingenic_pcm;

@@ -34,7 +34,7 @@
 #include <linux/delay.h>
 #include <linux/uaccess.h>
 
-#define DRV_NAME    "ingenic-efuse"
+#define DRV_NAME "ingenic-efuse"
 
 /*
  * The misc device of HiBy's 4.4 soc_efuse, /dev/efuse-string-version, which
@@ -51,15 +51,15 @@
  *
  * Errors return -1, as on 4.4.
  */
-#define EFUSE_MISC_NAME		"efuse-string-version"
-#define EFUSE_CMD_READ		_IOWR('l', 0xc8, int)
-#define EFUSE_CMD_WRITE		_IOWR('l', 0xc9, int)
-#define EFUSE_CMD_SIZE		_IOWR('l', 0xca, int)
-#define EFUSE_CMD_INFO		_IOWR('l', 0xcb, int)
-#define EFUSE_CMD_COUNT		_IO('l', 0xcc)
+#define EFUSE_MISC_NAME "efuse-string-version"
+#define EFUSE_CMD_READ _IOWR('l', 0xc8, int)
+#define EFUSE_CMD_WRITE _IOWR('l', 0xc9, int)
+#define EFUSE_CMD_SIZE _IOWR('l', 0xca, int)
+#define EFUSE_CMD_INFO _IOWR('l', 0xcb, int)
+#define EFUSE_CMD_COUNT _IO('l', 0xcc)
 
-#define EFUSE_CHUNK		32	/* bytes per read */
-#define EFUSE_MAX_SEGMENT	128
+#define EFUSE_CHUNK 32 /* bytes per read */
+#define EFUSE_MAX_SEGMENT 128
 
 struct efuse_user_rw {
 	const char __user *seg_name;
@@ -83,9 +83,9 @@ static const struct {
 	{ 0x00, 16, "CHIP_ID" },
 	{ 0x10, 11, "CUSTOMER_ID" },
 	{ 0x1b, 16, "TRIM_DATA" },
-	{ 0x2b,  2, "SOC_INFO" },
-	{ 0x2d,  1, "HIDE_BLK" },
-	{ 0x2e,  2, "PROGRAM_PROTECT" },
+	{ 0x2b, 2, "SOC_INFO" },
+	{ 0x2d, 1, "HIDE_BLK" },
+	{ 0x2e, 2, "PROGRAM_PROTECT" },
 	{ 0x30, 32, "CHIP_KEY" },
 	{ 0x50, 32, "USER_KEY" },
 	{ 0x70, 16, "NKU" },
@@ -123,18 +123,21 @@ static void efuse_writel(uint32_t val, uint32_t reg_off)
 #ifdef CONFIG_INGENIC_EFUSE_V2_WRITABLE
 static void efuse_vddq_set_timer(struct timer_list *t)
 {
-	gpiod_direction_output(efuse->avd_efuse_en.gpio, !efuse->avd_efuse_en.level);
+	gpiod_direction_output(efuse->avd_efuse_en.gpio,
+			       !efuse->avd_efuse_en.level);
 }
 
 static void efuse_vddq_set(unsigned long on)
 {
-	if (on) {
-		mod_timer(&efuse->vddq_protect_timer, jiffies + msecs_to_jiffies(800));
-	}
+	if (on)
+		mod_timer(&efuse->vddq_protect_timer,
+			  jiffies + msecs_to_jiffies(800));
 	gpiod_direction_output(efuse->avd_efuse_en.gpio, on);
 }
 #else
-static void efuse_vddq_set(unsigned long on) {}
+static void efuse_vddq_set(unsigned long on)
+{
+}
 #endif
 
 static int efuse_open(struct inode *inode, struct file *filp)
@@ -154,12 +157,11 @@ static void otp_r(uint32_t addr, uint32_t blen)
 
 	efuse_writel(0, EFUSE_CTRL);
 
-	for (n = 0; n < 8; n++) {
+	for (n = 0; n < 8; n++)
 		efuse_writel(0, EFUSE_DATA(n));
-	}
 
 	/* set read address and data length */
-	val =  addr << EFUSE_CTRL_ADDR | (blen - 1) << EFUSE_CTRL_LEN;
+	val = addr << EFUSE_CTRL_ADDR | (blen - 1) << EFUSE_CTRL_LEN;
 	efuse_writel(val, EFUSE_CTRL);
 
 	/* enable read */
@@ -169,24 +171,26 @@ static void otp_r(uint32_t addr, uint32_t blen)
 
 	dev_dbg(efuse->dev, "efuse ctrl regval=0x%x\n", val);
 	/* wait read done status */
-	while (!(efuse_readl(EFUSE_STATE) & EFUSE_STA_RD_DONE));
+	while (!(efuse_readl(EFUSE_STATE) & EFUSE_STA_RD_DONE))
+		;
 }
 
 int jz_efuse_read(struct seg_info *info, uint8_t *buf)
 {
 	int i;
-	volatile unsigned int *data = (volatile unsigned int *)(efuse->iomem + EFUSE_DATA(0));
-	unsigned byte_len = (info->bit_num >> 3);
+	volatile unsigned int *data =
+		(volatile unsigned int *)(efuse->iomem + EFUSE_DATA(0));
+	unsigned int byte_len = (info->bit_num >> 3);
 
-	dev_dbg(efuse->dev, "segment name: %s\nsegment addr: 0x%02x\nbyte num: %d\nbit num: %d\n",
-	        info->seg_name, info->offset_address, byte_len, info->bit_num);
+	dev_dbg(efuse->dev,
+		"segment name: %s\nsegment addr: 0x%02x\nbyte num: %d\nbit num: %d\n",
+		info->seg_name, info->offset_address, byte_len, info->bit_num);
 
 	otp_r(info->offset_address, byte_len);
 
 	dev_dbg(efuse->dev, "efuse read data:\n");
-	for (i = 0; i < 8; i++) {
+	for (i = 0; i < 8; i++)
 		dev_dbg(efuse->dev, "0x%08x\n", data[i]);
-	}
 
 	memcpy(buf, (void *)data, 32);
 
@@ -204,7 +208,7 @@ static void otp_w(uint32_t addr, uint32_t blen)
 	efuse_writel(0, EFUSE_CTRL);
 
 	/* set write Programming address and data length */
-	val =  addr << EFUSE_CTRL_ADDR | (blen - 1) << EFUSE_CTRL_LEN;
+	val = addr << EFUSE_CTRL_ADDR | (blen - 1) << EFUSE_CTRL_LEN;
 	efuse_writel(val, EFUSE_CTRL);
 
 	/* Programming EFUSE enable */
@@ -222,7 +226,8 @@ static void otp_w(uint32_t addr, uint32_t blen)
 	efuse_writel(val, EFUSE_CTRL);
 
 	/* wait write done status */
-	while (!(efuse_readl(EFUSE_STATE) & EFUSE_STA_WR_DONE));
+	while (!(efuse_readl(EFUSE_STATE) & EFUSE_STA_WR_DONE))
+		;
 
 	/* Disconnect VDDQ pin from 2.5V. */
 	efuse_vddq_set(0);
@@ -236,17 +241,20 @@ static void otp_w(uint32_t addr, uint32_t blen)
 static int jz_efuse_write(struct seg_info *info, uint8_t *buf)
 {
 	int i;
-	volatile unsigned int *data = (volatile unsigned int *)(efuse->iomem + EFUSE_DATA(0));
+	volatile unsigned int *data =
+		(volatile unsigned int *)(efuse->iomem + EFUSE_DATA(0));
 	unsigned int byte_len = (info->bit_num >> 3);
 	unsigned int regval = 0;
 
-	dev_dbg(efuse->dev, "segment name: %s\nsegment addr: 0x%02x\nbyte num: %d\nbit num: %d\n",
-	        info->seg_name, info->offset_address, byte_len, info->bit_num);
+	dev_dbg(efuse->dev,
+		"segment name: %s\nsegment addr: 0x%02x\nbyte num: %d\nbit num: %d\n",
+		info->seg_name, info->offset_address, byte_len, info->bit_num);
 
 	if (info->seg_id != PRT) {
 		regval = efuse_readl(EFUSE_STATE);
 		if (info->prt_bit & regval) {
-			dev_err(efuse->dev, "segment[%s] has been protected!\n", info->seg_name);
+			dev_err(efuse->dev, "segment[%s] has been protected!\n",
+				info->seg_name);
 			return -1;
 		}
 	}
@@ -254,9 +262,8 @@ static int jz_efuse_write(struct seg_info *info, uint8_t *buf)
 	memset((void *)data, 0, 4 * 8);
 	memcpy((void *)data, buf, 32);
 	dev_dbg(efuse->dev, "efuse write data:\n");
-	for (i = 0; i < 8; i++) {
+	for (i = 0; i < 8; i++)
 		dev_dbg(efuse->dev, "%08x\n", data[i]);
-	}
 
 	otp_w(info->offset_address, byte_len);
 
@@ -325,7 +332,8 @@ static long efuse_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	case EFUSE_CMD_READ:
 		return efuse_user_read(uarg);
 	case EFUSE_CMD_WRITE:
-		dev_err(efuse->dev, "writing needs the VDDQ pin, which is not set\n");
+		dev_err(efuse->dev,
+			"writing needs the VDDQ pin, which is not set\n");
 		return -1;
 	case EFUSE_CMD_SIZE:
 		id = efuse_user_segment(uarg);
@@ -351,8 +359,8 @@ static long efuse_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 }
 
 static struct file_operations efuse_misc_fops = {
-	.open       = efuse_open,
-	.release    = efuse_release,
+	.open = efuse_open,
+	.release = efuse_release,
 	.unlocked_ioctl = efuse_ioctl,
 };
 
@@ -384,9 +392,8 @@ static int set_efuse_timing(struct device *dev)
 	printk("rate = %lu, ns = %d\n", rate, ns);
 
 	for (i = 0; i < 0x4; i++)
-		if (((i + 1) * ns) > 7) {
+		if (((i + 1) * ns) > 7)
 			break;
-		}
 	if (i == 0x4) {
 		dev_err(efuse->dev, "get efuse cfg rd_adj fail!\n");
 		return -1;
@@ -394,9 +401,8 @@ static int set_efuse_timing(struct device *dev)
 	rd_adj = wr_adj = i;
 
 	for (i = 0; i < 0x8; i++)
-		if (((rd_adj + i + 5) * ns) > 35) {
+		if (((rd_adj + i + 5) * ns) > 35)
 			break;
-		}
 	if (i == 0x8) {
 		dev_err(efuse->dev, "get efuse cfg rd_strobe fail!\n");
 		return -1;
@@ -409,24 +415,22 @@ static int set_efuse_timing(struct device *dev)
 			val = (wr_adj - i + 1666) * ns;
 			flag = 1;
 		}
-		if (val > 9 * 1000 && val < 11 * 1000) {
+		if (val > 9 * 1000 && val < 11 * 1000)
 			break;
-		}
 	}
 	if (i >= 0x7ff) {
 		dev_err(efuse->dev, "get efuse cfg wd_strobe fail!\n");
 		return -1;
 	}
 
-	if (flag) {
+	if (flag)
 		i |= 1 << 11;
-	}
 
 	wr_strobe = i;
 
-	dev_info(efuse->dev, "rd_adj = %d | rd_strobe = %d | "
-	         "wr_adj = %d | wr_strobe = %d\n", rd_adj, rd_strobe,
-	         wr_adj, wr_strobe);
+	dev_info(efuse->dev,
+		 "rd_adj = %d | rd_strobe = %d | wr_adj = %d | wr_strobe = %d\n",
+		 rd_adj, rd_strobe, wr_adj, wr_strobe);
 
 	/*set configer register*/
 	val = rd_adj << EFUSE_CFG_RD_ADJ | rd_strobe << EFUSE_CFG_RD_STROBE;
@@ -438,108 +442,118 @@ static int set_efuse_timing(struct device *dev)
 	return 0;
 }
 
-static int show_segment(uint32_t seg_id,  char *buf)
+static int show_segment(uint32_t seg_id, char *buf)
 {
 	int ret = 0;
 	int i = 0;
-	unsigned char val[32] = {0};
+	unsigned char val[32] = { 0 };
 	char *last = NULL;
+
 	info = seg_info_array[seg_id];
 	last = (char *)val + info.bit_num / 8 - 1;
 
 	jz_efuse_read(&info, val);
-	for (i = 0; i < info.bit_num / 8; i++) {
-		ret += snprintf(buf + (i * 2), 3, "%02x", *((uint8_t *)last - i));
-	}
+	for (i = 0; i < info.bit_num / 8; i++)
+		ret += snprintf(buf + (i * 2), 3, "%02x",
+				*((uint8_t *)last - i));
 	strcat(buf, "\n");
 
 	return ret + 1;
 }
 
-static ssize_t chipid_show(struct device *dev,
-                           struct device_attribute *attr, char *buf)
+static ssize_t chipid_show(struct device *dev, struct device_attribute *attr,
+			   char *buf)
 {
 	int ret = 0;
+
 	mutex_lock(&efuse->lock);
 	ret = show_segment(CHIPID, buf);
 	mutex_unlock(&efuse->lock);
 	return ret;
 }
 
-static ssize_t cutid_show(struct device *dev,
-                          struct device_attribute *attr, char *buf)
+static ssize_t cutid_show(struct device *dev, struct device_attribute *attr,
+			  char *buf)
 {
 	int ret = 0;
+
 	mutex_lock(&efuse->lock);
 	ret = show_segment(CUTID, buf);
 	mutex_unlock(&efuse->lock);
 	return ret;
 }
 
-static ssize_t trim0_show(struct device *dev,
-                          struct device_attribute *attr, char *buf)
+static ssize_t trim0_show(struct device *dev, struct device_attribute *attr,
+			  char *buf)
 {
 	int ret = 0;
+
 	mutex_lock(&efuse->lock);
 	ret = show_segment(TRIM0, buf);
 	mutex_unlock(&efuse->lock);
 	return ret;
 }
 
-static ssize_t trim1_show(struct device *dev,
-                          struct device_attribute *attr, char *buf)
+static ssize_t trim1_show(struct device *dev, struct device_attribute *attr,
+			  char *buf)
 {
 	int ret = 0;
+
 	mutex_lock(&efuse->lock);
 	ret = show_segment(TRIM1, buf);
 	mutex_unlock(&efuse->lock);
 	return ret;
 }
 
-static ssize_t trim2_show(struct device *dev,
-                          struct device_attribute *attr, char *buf)
+static ssize_t trim2_show(struct device *dev, struct device_attribute *attr,
+			  char *buf)
 {
 	int ret = 0;
+
 	mutex_lock(&efuse->lock);
 	ret = show_segment(TRIM2, buf);
 	mutex_unlock(&efuse->lock);
 	return ret;
 }
 
-static ssize_t trim3_show(struct device *dev,
-                          struct device_attribute *attr, char *buf)
+static ssize_t trim3_show(struct device *dev, struct device_attribute *attr,
+			  char *buf)
 {
 	int ret = 0;
+
 	mutex_lock(&efuse->lock);
 	ret = show_segment(TRIM3, buf);
 	mutex_unlock(&efuse->lock);
 	return ret;
 }
 
-static ssize_t socinfo_show(struct device *dev,
-                            struct device_attribute *attr, char *buf)
+static ssize_t socinfo_show(struct device *dev, struct device_attribute *attr,
+			    char *buf)
 {
 	int ret = 0;
+
 	mutex_lock(&efuse->lock);
 	ret = show_segment(SOCINFO, buf);
 	mutex_unlock(&efuse->lock);
 	return ret;
 }
 
-static ssize_t hideblk_show(struct device *dev,
-                            struct device_attribute *attr, char *buf)
+static ssize_t hideblk_show(struct device *dev, struct device_attribute *attr,
+			    char *buf)
 {
 	int ret = 0;
+
 	mutex_lock(&efuse->lock);
 	ret = show_segment(HIDEBLK, buf);
 	mutex_unlock(&efuse->lock);
 	return ret;
 }
 
-static ssize_t prt_show(struct device *dev,
-                        struct device_attribute *attr, char *buf)
+static ssize_t prt_show(struct device *dev, struct device_attribute *attr,
+			char *buf)
 {
 	int ret = 0;
+
 	mutex_lock(&efuse->lock);
 	ret = show_segment(PRT, buf);
 	mutex_unlock(&efuse->lock);
@@ -549,11 +563,12 @@ static ssize_t prt_show(struct device *dev,
 static void store_segment(uint32_t seg_id, const char *buf, int len)
 {
 	int i = 0;
-	unsigned char val[32] = {0};
-	char tmp[9] = {'\0'};
+	unsigned char val[32] = { 0 };
+	char tmp[9] = { '\0' };
 	char *last = (char *)buf + (len - 1);
 	int bit_num = (len - 1) * 4;
 	int byte_len = (len - 1) / 2;
+
 	info = seg_info_array[seg_id];
 
 	memset(val, 0, 32);
@@ -567,12 +582,13 @@ static void store_segment(uint32_t seg_id, const char *buf, int len)
 
 		jz_efuse_write(&info, val);
 	} else {
-		printk("%s segment size is %d bits!\n", info.seg_name, info.bit_num);
+		printk("%s segment size is %d bits!\n", info.seg_name,
+		       info.bit_num);
 	}
 }
 
-static ssize_t chipid_store(struct device *dev,
-                            struct device_attribute *attr, const char *buf, size_t n)
+static ssize_t chipid_store(struct device *dev, struct device_attribute *attr,
+			    const char *buf, size_t n)
 {
 	mutex_lock(&efuse->lock);
 	store_segment(CHIPID, buf, n);
@@ -580,8 +596,8 @@ static ssize_t chipid_store(struct device *dev,
 	return n;
 }
 
-static ssize_t cutid_store(struct device *dev,
-                           struct device_attribute *attr, const char *buf, size_t n)
+static ssize_t cutid_store(struct device *dev, struct device_attribute *attr,
+			   const char *buf, size_t n)
 {
 	mutex_lock(&efuse->lock);
 	store_segment(CUTID, buf, n);
@@ -589,8 +605,8 @@ static ssize_t cutid_store(struct device *dev,
 	return n;
 }
 
-static ssize_t trim0_store(struct device *dev,
-                           struct device_attribute *attr, const char *buf, size_t n)
+static ssize_t trim0_store(struct device *dev, struct device_attribute *attr,
+			   const char *buf, size_t n)
 {
 	mutex_lock(&efuse->lock);
 	store_segment(TRIM0, buf, n);
@@ -598,8 +614,8 @@ static ssize_t trim0_store(struct device *dev,
 	return n;
 }
 
-static ssize_t trim1_store(struct device *dev,
-                           struct device_attribute *attr, const char *buf, size_t n)
+static ssize_t trim1_store(struct device *dev, struct device_attribute *attr,
+			   const char *buf, size_t n)
 {
 	mutex_lock(&efuse->lock);
 	store_segment(TRIM1, buf, n);
@@ -607,8 +623,8 @@ static ssize_t trim1_store(struct device *dev,
 	return n;
 }
 
-static ssize_t trim2_store(struct device *dev,
-                           struct device_attribute *attr, const char *buf, size_t n)
+static ssize_t trim2_store(struct device *dev, struct device_attribute *attr,
+			   const char *buf, size_t n)
 {
 	mutex_lock(&efuse->lock);
 	store_segment(TRIM2, buf, n);
@@ -616,8 +632,8 @@ static ssize_t trim2_store(struct device *dev,
 	return n;
 }
 
-static ssize_t trim3_store(struct device *dev,
-                           struct device_attribute *attr, const char *buf, size_t n)
+static ssize_t trim3_store(struct device *dev, struct device_attribute *attr,
+			   const char *buf, size_t n)
 {
 	mutex_lock(&efuse->lock);
 	store_segment(TRIM3, buf, n);
@@ -625,8 +641,8 @@ static ssize_t trim3_store(struct device *dev,
 	return n;
 }
 
-static ssize_t socinfo_store(struct device *dev,
-                             struct device_attribute *attr, const char *buf, size_t n)
+static ssize_t socinfo_store(struct device *dev, struct device_attribute *attr,
+			     const char *buf, size_t n)
 {
 	mutex_lock(&efuse->lock);
 	store_segment(SOCINFO, buf, n);
@@ -634,8 +650,8 @@ static ssize_t socinfo_store(struct device *dev,
 	return n;
 }
 
-static ssize_t hideblk_store(struct device *dev,
-                             struct device_attribute *attr, const char *buf, size_t n)
+static ssize_t hideblk_store(struct device *dev, struct device_attribute *attr,
+			     const char *buf, size_t n)
 {
 	mutex_lock(&efuse->lock);
 	store_segment(HIDEBLK, buf, n);
@@ -643,8 +659,8 @@ static ssize_t hideblk_store(struct device *dev,
 	return n;
 }
 
-static ssize_t prt_store(struct device *dev,
-                         struct device_attribute *attr, const char *buf, size_t n)
+static ssize_t prt_store(struct device *dev, struct device_attribute *attr,
+			 const char *buf, size_t n)
 {
 	mutex_lock(&efuse->lock);
 	store_segment(PRT, buf, n);
@@ -652,18 +668,18 @@ static ssize_t prt_store(struct device *dev,
 	return n;
 }
 
-static DEVICE_ATTR(chipid,  S_IRUGO | S_IWUSR, chipid_show,  chipid_store);
-static DEVICE_ATTR(cutid,   S_IRUGO | S_IWUSR, cutid_show,   cutid_store);
-static DEVICE_ATTR(trim0,   S_IRUGO | S_IWUSR, trim0_show,   trim0_store);
-static DEVICE_ATTR(trim1,   S_IRUGO | S_IWUSR, trim1_show,   trim1_store);
-static DEVICE_ATTR(trim2,   S_IRUGO | S_IWUSR, trim2_show,   trim2_store);
-static DEVICE_ATTR(trim3,   S_IRUGO | S_IWUSR, trim3_show,   trim3_store);
+static DEVICE_ATTR(chipid, S_IRUGO | S_IWUSR, chipid_show, chipid_store);
+static DEVICE_ATTR(cutid, S_IRUGO | S_IWUSR, cutid_show, cutid_store);
+static DEVICE_ATTR(trim0, S_IRUGO | S_IWUSR, trim0_show, trim0_store);
+static DEVICE_ATTR(trim1, S_IRUGO | S_IWUSR, trim1_show, trim1_store);
+static DEVICE_ATTR(trim2, S_IRUGO | S_IWUSR, trim2_show, trim2_store);
+static DEVICE_ATTR(trim3, S_IRUGO | S_IWUSR, trim3_show, trim3_store);
 static DEVICE_ATTR(socinfo, S_IRUGO | S_IWUSR, socinfo_show, socinfo_store);
 static DEVICE_ATTR(hideblk, S_IRUGO | S_IWUSR, hideblk_show, hideblk_store);
-static DEVICE_ATTR(prt,     S_IRUGO | S_IWUSR, prt_show,     prt_store);
+static DEVICE_ATTR(prt, S_IRUGO | S_IWUSR, prt_show, prt_store);
 static DEVICE_ATTR(chipkey, S_IRUGO | S_IWUSR, NULL, NULL);
 static DEVICE_ATTR(userkey, S_IRUGO | S_IWUSR, NULL, NULL);
-static DEVICE_ATTR(nku,     S_IRUGO | S_IWUSR, NULL, NULL);
+static DEVICE_ATTR(nku, S_IRUGO | S_IWUSR, NULL, NULL);
 
 static struct attribute *efuse_rw_attrs[] = {
 	&dev_attr_chipid.attr,
@@ -683,8 +699,8 @@ static struct attribute *efuse_rw_attrs[] = {
 
 const char efuse_group_name[] = "efuse_rw";
 static struct attribute_group efuse_rw_attr_group = {
-	.name   = efuse_group_name,
-	.attrs  = efuse_rw_attrs,
+	.name = efuse_group_name,
+	.attrs = efuse_rw_attrs,
 };
 
 /*
@@ -696,7 +712,8 @@ static struct attribute_group efuse_rw_attr_group = {
  *
  * The user ID is the 11-byte segment at 0x10, CUTID here, CUSTOMER_ID there.
  */
-static int efuse_proc_show_segment(struct seq_file *m, uint32_t seg_id, const char *name)
+static int efuse_proc_show_segment(struct seq_file *m, uint32_t seg_id,
+				   const char *name)
 {
 	struct seg_info seg = seg_info_array[seg_id];
 	u8 val[32];
@@ -732,10 +749,14 @@ static void efuse_proc_create(void)
 		dev_err(efuse->dev, "cannot create /proc/jz/efuse\n");
 		return;
 	}
-	if (!proc_create_single("efuse_chip_id", 0444, efuse_proc_dir, efuse_proc_chip_id_show))
-		dev_err(efuse->dev, "cannot create /proc/jz/efuse/efuse_chip_id\n");
-	if (!proc_create_single("efuse_user_id", 0444, efuse_proc_dir, efuse_proc_user_id_show))
-		dev_err(efuse->dev, "cannot create /proc/jz/efuse/efuse_user_id\n");
+	if (!proc_create_single("efuse_chip_id", 0444, efuse_proc_dir,
+				efuse_proc_chip_id_show))
+		dev_err(efuse->dev,
+			"cannot create /proc/jz/efuse/efuse_chip_id\n");
+	if (!proc_create_single("efuse_user_id", 0444, efuse_proc_dir,
+				efuse_proc_user_id_show))
+		dev_err(efuse->dev,
+			"cannot create /proc/jz/efuse/efuse_user_id\n");
 }
 
 static void efuse_proc_remove(void)
@@ -749,10 +770,11 @@ static int of_avd_efuse(struct device *dev)
 {
 	struct jz_efuse *efuse = dev_get_drvdata(dev);
 #if 1
-	efuse->avd_efuse_en.gpio = devm_gpiod_get_optional(dev, "ingenic,efuse-en", GPIOD_OUT_LOW);
+	efuse->avd_efuse_en.gpio =
+		devm_gpiod_get_optional(dev, "ingenic,efuse-en", GPIOD_OUT_LOW);
 	if (IS_ERR(efuse->avd_efuse_en.gpio)) {
 		dev_err(dev, "efuse_en gpio invalid! %ld\n",
-		        PTR_ERR(efuse->avd_efuse_en.gpio));
+			PTR_ERR(efuse->avd_efuse_en.gpio));
 		return PTR_ERR(efuse->avd_efuse_en.gpio);
 	}
 #else
@@ -807,9 +829,8 @@ static int jz_efuse_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, efuse);
 #ifdef CONFIG_INGENIC_EFUSE_V2_WRITABLE
 	ret = of_avd_efuse(efuse->dev);
-	if (ret < 0) {
+	if (ret < 0)
 		goto err_free_efuse_io;
-	}
 
 	dev_info(efuse->dev, "setup vddq_protect_timer!\n");
 	timer_setup(&efuse->vddq_protect_timer, efuse_vddq_set_timer, 0);
@@ -858,7 +879,7 @@ static void jz_efuse_remove(struct platform_device *dev)
 }
 
 static const struct of_device_id efuse_of_match[] = {
-	{ .compatible = "ingenic,x1600-efuse"},
+	{ .compatible = "ingenic,x1600-efuse" },
 	{},
 };
 

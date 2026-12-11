@@ -34,38 +34,38 @@
 #include "ingenic_adc.h"
 
 #ifdef CONFIG_SADC_AUX_VERF_3V3
-	static unsigned int VREF_ADC = 3300;
+static unsigned int VREF_ADC = 3300;
 #else
-	static unsigned int VREF_ADC = 1800;
+static unsigned int VREF_ADC = 1800;
 #endif
 
 #ifdef CONFIG_SADC_AUX_12BIT
-	#define AUXCONST    4096
-	#define AUX_VOLT_LOW    0xfff
-	#define AUX_VOLT_HIGH   0xfff0000
+#define AUXCONST 4096
+#define AUX_VOLT_LOW 0xfff
+#define AUX_VOLT_HIGH 0xfff0000
 #else
-	#define AUXCONST   1024
-	#define AUX_VOLT_LOW    0x3ff
-	#define AUX_VOLT_HIGH   0x3ff0000
+#define AUXCONST 1024
+#define AUX_VOLT_LOW 0x3ff
+#define AUX_VOLT_HIGH 0x3ff0000
 #endif
 
-#define ADC_MAGIC_NUMBER    'A'
-#define ADC_ENABLE          _IO(ADC_MAGIC_NUMBER, 11)
-#define ADC_DISABLE         _IO(ADC_MAGIC_NUMBER, 22)
-#define ADC_SET_VREF        _IOW(ADC_MAGIC_NUMBER, 33, unsigned int)
+#define ADC_MAGIC_NUMBER 'A'
+#define ADC_ENABLE _IO(ADC_MAGIC_NUMBER, 11)
+#define ADC_DISABLE _IO(ADC_MAGIC_NUMBER, 22)
+#define ADC_SET_VREF _IOW(ADC_MAGIC_NUMBER, 33, unsigned int)
 
 #ifndef BITS_H2L
-	#define BITS_H2L(msb, lsb)  ((0xFFFFFFFF >> (32-((msb)-(lsb)+1))) << (lsb))
+#define BITS_H2L(msb, lsb) ((0xFFFFFFFF >> (32 - ((msb) - (lsb) + 1))) << (lsb))
 #endif
 
 /**
- *  * INIT_COMPLETION - reinitialize a completion structure
- *   * @x:  completion structure to be reinitialized
- *    *
- *     * This macro should be used to reinitialize a completion structure so it can
- *      * be reused. This is especially important after complete_all() is used.
- *       */
-#define INIT_COMPLETION(x)      ((x).done = 0)
+ * INIT_COMPLETION - reinitialize a completion structure
+ * @x:  completion structure to be reinitialized
+ *
+ * This macro should be used to reinitialize a completion structure so it can
+ * be reused. This is especially important after complete_all() is used.
+ */
+#define INIT_COMPLETION(x) ((x).done = 0)
 
 struct ingenic_adc_aux {
 	struct platform_device *pdev;
@@ -96,11 +96,13 @@ enum aux_ch {
 	SADC_AUX4,
 	SADC_AUX5,
 };
-extern int ingenic_adc_set_config(struct device *dev, uint32_t mask, uint32_t val);
+extern int ingenic_adc_set_config(struct device *dev, uint32_t mask,
+				  uint32_t val);
 
 static irqreturn_t ingenic_ingenic_adc_aux_irq_handler(int irq, void *devid)
 {
-	struct ingenic_adc_aux *ingenic_adc_aux = (struct ingenic_adc_aux *)devid;
+	struct ingenic_adc_aux *ingenic_adc_aux =
+		(struct ingenic_adc_aux *)devid;
 
 	complete(&ingenic_adc_aux->read_completion);
 
@@ -110,7 +112,8 @@ static irqreturn_t ingenic_ingenic_adc_aux_irq_handler(int irq, void *devid)
 static void sadc_power_off_work(struct work_struct *work);
 static struct delayed_work sadc_off_work;
 
-static int ingenic_adc_aux_suspend(struct platform_device *pdev, pm_message_t state)
+static int ingenic_adc_aux_suspend(struct platform_device *pdev,
+				   pm_message_t state)
 {
 	/* an idle converter goes off now, not after the suspend */
 	if (cancel_delayed_work_sync(&sadc_off_work))
@@ -125,10 +128,11 @@ static int ingenic_adc_aux_resume(struct platform_device *pdev)
 	return 0;
 }
 
-int ingenic_adc_aux_sample_volt(enum aux_ch channels, struct ingenic_adc_aux *ingenic_adc_aux)
+static int ingenic_adc_aux_sample_volt(enum aux_ch channels,
+				       struct ingenic_adc_aux *ingenic_adc_aux)
 {
 	long tmp;
-	int sadc_volt = 0;	/* signed: a timeout must stay an error */
+	int sadc_volt = 0; /* signed: a timeout must stay an error */
 
 	if (!ingenic_adc_aux) {
 		printk("ingenic_adc_aux is null ! return\n");
@@ -142,13 +146,15 @@ int ingenic_adc_aux_sample_volt(enum aux_ch channels, struct ingenic_adc_aux *in
 	enable_irq(ingenic_adc_aux->irq);
 
 restart:
-	tmp = wait_for_completion_interruptible_timeout(&ingenic_adc_aux->read_completion, HZ);
+	tmp = wait_for_completion_interruptible_timeout(
+		&ingenic_adc_aux->read_completion, HZ);
 	if (tmp > 0) {
-		if ((channels == 0) || (channels == 2)) {
+		if ((channels == 0) || (channels == 2))
 			sadc_volt = readl(ingenic_adc_aux->base) & AUX_VOLT_LOW;
-		} else {
-			sadc_volt = (readl(ingenic_adc_aux->base - 2) & AUX_VOLT_HIGH) >> 16;
-		}
+		else
+			sadc_volt = (readl(ingenic_adc_aux->base - 2) &
+				     AUX_VOLT_HIGH) >>
+				    16;
 	} else if (tmp == -ERESTARTSYS) {
 		goto restart;
 	} else {
@@ -181,13 +187,13 @@ restart:
  * as 4.4's soc_adc kept it on while any user held it. System suspend powers
  * it down at once.
  */
-#define SADC_POWER_OFF		BIT(15)
-#define SADC_IDLE_OFF_MS	1000
+#define SADC_POWER_OFF BIT(15)
+#define SADC_IDLE_OFF_MS 1000
 
 static DEFINE_MUTEX(sadc_power_lock);
 static unsigned int sadc_power_ref;
 static bool sadc_powered;
-static struct device *sadc_dev;		/* the SADC core, which owns ADENA */
+static struct device *sadc_dev; /* the SADC core, which owns ADENA */
 
 static void sadc_power_set(bool on)
 {
@@ -225,23 +231,25 @@ static void sadc_power_put(void)
 	mutex_unlock(&sadc_power_lock);
 }
 
-int ingenic_adc_aux_open(struct inode *inode, struct file *filp)
+static int ingenic_adc_aux_open(struct inode *inode, struct file *filp)
 {
 	sadc_power_get();
 	return 0;
 }
 
-int ingenic_adc_aux_release(struct inode *inode, struct file *filp)
+static int ingenic_adc_aux_release(struct inode *inode, struct file *filp)
 {
 	sadc_power_put();
 	return 0;
 }
 
-ssize_t ingenic_adc_aux_read(struct file *filp, char *buf, size_t len, loff_t *off)
+static ssize_t ingenic_adc_aux_read(struct file *filp, char *buf, size_t len,
+				    loff_t *off)
 {
 	unsigned int sadc_val = 0;
 	struct miscdevice *dev = filp->private_data;
-	struct ingenic_adc_aux *aux = container_of(dev, struct ingenic_adc_aux, mdev);
+	struct ingenic_adc_aux *aux =
+		container_of(dev, struct ingenic_adc_aux, mdev);
 
 	sadc_val = ingenic_adc_aux_sample_volt(aux->pdev->id, aux);
 	if (sadc_val < 0) {
@@ -249,18 +257,19 @@ ssize_t ingenic_adc_aux_read(struct file *filp, char *buf, size_t len, loff_t *o
 		return -EINVAL;
 	}
 
-	if (copy_to_user(buf, &sadc_val, sizeof(int))) {
+	if (copy_to_user(buf, &sadc_val, sizeof(int)))
 		return -EFAULT;
-	}
 
 	return sizeof(int);
 }
 
-static long ingenic_adc_aux_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+static long ingenic_adc_aux_ioctl(struct file *filp, unsigned int cmd,
+				  unsigned long arg)
 {
 	int ret = 0;
 	struct miscdevice *dev = filp->private_data;
-	struct ingenic_adc_aux *adc_aux = container_of(dev, struct ingenic_adc_aux, mdev);
+	struct ingenic_adc_aux *adc_aux =
+		container_of(dev, struct ingenic_adc_aux, mdev);
 
 	if (_IOC_TYPE(cmd) == ADC_MAGIC_NUMBER) {
 		switch (cmd) {
@@ -346,7 +355,8 @@ static int ingenic_adc_aux_probe(struct platform_device *pdev)
 	ingenic_adc_aux->cell = mfd_get_cell(pdev);
 	if (!ingenic_adc_aux->cell) {
 		ret = -ENOENT;
-		dev_err(&pdev->dev, "Failed to get mfd cell for ingenic_adc_aux!\n");
+		dev_err(&pdev->dev,
+			"Failed to get mfd cell for ingenic_adc_aux!\n");
 		goto err_free;
 	}
 
@@ -364,15 +374,17 @@ static int ingenic_adc_aux_probe(struct platform_device *pdev)
 		goto err_free;
 	}
 
-	ingenic_adc_aux->mem = request_mem_region(ingenic_adc_aux->mem->start,
-	                       resource_size(ingenic_adc_aux->mem), pdev->name);
+	ingenic_adc_aux->mem = request_mem_region(
+		ingenic_adc_aux->mem->start,
+		resource_size(ingenic_adc_aux->mem), pdev->name);
 	if (!ingenic_adc_aux->mem) {
 		ret = -EBUSY;
 		dev_err(&pdev->dev, "Failed to request mmio memory region\n");
 		goto err_free;
 	}
 
-	ingenic_adc_aux->base = ioremap(ingenic_adc_aux->mem->start, resource_size(ingenic_adc_aux->mem));
+	ingenic_adc_aux->base = ioremap(ingenic_adc_aux->mem->start,
+					resource_size(ingenic_adc_aux->mem));
 	if (!ingenic_adc_aux->base) {
 		ret = -EBUSY;
 		dev_err(&pdev->dev, "Failed to ioremap mmio memory\n");
@@ -396,7 +408,9 @@ static int ingenic_adc_aux_probe(struct platform_device *pdev)
 
 	init_completion(&ingenic_adc_aux->read_completion);
 
-	ret = request_irq(ingenic_adc_aux->irq, ingenic_ingenic_adc_aux_irq_handler, 0, pdev->name, ingenic_adc_aux);
+	ret = request_irq(ingenic_adc_aux->irq,
+			  ingenic_ingenic_adc_aux_irq_handler, 0, pdev->name,
+			  ingenic_adc_aux);
 	if (ret) {
 		dev_err(&pdev->dev, "Failed to request irq %d\n", ret);
 		goto err_free;
@@ -413,18 +427,17 @@ static int ingenic_adc_aux_probe(struct platform_device *pdev)
 	}
 
 #ifdef CONFIG_ADC_BASED_KEY_FUN
-	if (!strncmp(aux_name, "ingenic_adc_aux_1", strlen("ingenic_adc_aux_1"))) {
+	if (!strncmp(aux_name, "ingenic_adc_aux_1",
+		     strlen("ingenic_adc_aux_1")))
 		key_fun_init(ingenic_adc_aux);
-	}
 #endif
 
 	printk("ingenic sadc aux%d probe success\n", pdev->id);
 	return 0;
 
-err_free :
+err_free:
 	kfree(ingenic_adc_aux);
 	return ret;
-
 }
 
 static void ingenic_adc_aux_remove(struct platform_device *pdev)
@@ -440,7 +453,8 @@ static void ingenic_adc_aux_remove(struct platform_device *pdev)
 	misc_deregister(&ingenic_adc_aux->mdev);
 	free_irq(ingenic_adc_aux->irq, ingenic_adc_aux);
 	iounmap(ingenic_adc_aux->base);
-	release_mem_region(ingenic_adc_aux->mem->start, resource_size(ingenic_adc_aux->mem));
+	release_mem_region(ingenic_adc_aux->mem->start,
+			   resource_size(ingenic_adc_aux->mem));
 	kfree(ingenic_adc_aux);
 }
 

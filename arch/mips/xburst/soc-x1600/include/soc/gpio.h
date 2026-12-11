@@ -40,5 +40,6 @@ enum gpio_port {
 #define GPIO_PD(n)      (3 * 32 + (n))
 
 int jzgpio_set_func(int port, enum gpio_function func, unsigned long pins);
+void show_gpio_wakeup_sources(int port);
 
 #endif /* _SOC_GPIO_H_ */

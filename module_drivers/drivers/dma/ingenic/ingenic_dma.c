@@ -32,24 +32,25 @@
 #include "ingenic_dma.h"
 
 #if defined(CONFIG_SOC_X2500) || defined(CONFIG_INGENIC_AIC_USES_PDMA)
-	#define AIC_USES_PDMA
+#define AIC_USES_PDMA
 #endif
 
 #ifdef CONFIG_SOC_X2500
-	#include <soc/pdma.h>
+#include <soc/pdma.h>
 #endif
 
-#define JZCAN_RX_DATA_OFFSET    0x90
+#define JZCAN_RX_DATA_OFFSET 0x90
 
-#define AHB2_PDMA   0
-#define AHB_MCU_PDMA    1
+#define AHB2_PDMA 0
+#define AHB_MCU_PDMA 1
 
 /* tsz for 1,2,4,8,16,32,64 128bytes */
-const static char dcm_tsz[8] = { 1, 2, 0, 0, 3, 4, 5, 6};
+static const char dcm_tsz[8] = { 1, 2, 0, 0, 3, 4, 5, 6 };
 
 u32 ingenic_dma_read_dtc(struct dma_chan *chan)
 {
 	struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
+
 	return readl(dmac->iomem + CH_DTC);
 }
 EXPORT_SYMBOL_GPL(ingenic_dma_read_dtc);
@@ -57,22 +58,24 @@ EXPORT_SYMBOL_GPL(ingenic_dma_read_dtc);
 u32 ingenic_dma_read_dda(struct dma_chan *chan)
 {
 	struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
+
 	return readl(dmac->iomem + CH_DDA);
 }
 EXPORT_SYMBOL_GPL(ingenic_dma_read_dda);
 
-int ingenic_dma_get_desc_index(struct dma_chan *chan, unsigned int doa, int desc_num)
+int ingenic_dma_get_desc_index(struct dma_chan *chan, unsigned int doa,
+			       int desc_num)
 {
 	struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
 	struct ingenic_dma_sdesc *sdesc = dmac->sdesc;
 	int i;
+
 	for (i = 0; i < desc_num; i++) {
 		if ((doa << 24) == PHY_TO_DESC_DOA(sdesc->hw_desc_dma[i])) {
-			if (i == 0) {
+			if (i == 0)
 				return desc_num - 1;
-			} else {
+			else
 				return i - 1;
-			}
 		}
 	}
 
@@ -85,20 +88,18 @@ static inline unsigned int get_current_tsz(unsigned long dcmp)
 	int i;
 	int val = (dcmp & DCM_TSZ_MSK) >> DCM_TSZ_SFT;
 
-	if (DCM_TSZ_AUTO == val) {
+	if (val == DCM_TSZ_AUTO)
 		return 0;
-	}
 
 	for (i = 0; i < ARRAY_SIZE(dcm_tsz); i++) {
-		if (val == dcm_tsz[i]) {
+		if (val == dcm_tsz[i])
 			break;
-		}
 	}
 
 	return i;
 }
 
-static inline unsigned get_max_tsz(unsigned long val, unsigned int *shift)
+static inline unsigned int get_max_tsz(unsigned long val, unsigned int *shift)
 {
 	int ord = ffs(val) - 1;
 
@@ -109,44 +110,42 @@ static inline unsigned get_max_tsz(unsigned long val, unsigned int *shift)
 	 * by the device, the only effect is reduced efficiency. This is better
 	 * than refusing to perform the request at all.
 	 */
-	if (ord == 3) {
+	if (ord == 3)
 		ord = 2;
-	} else if (ord > 7) {
+	else if (ord > 7)
 		ord = 7;
-	}
 
-	if (shift) {
+	if (shift)
 		*shift = ord;
-	}
 
 	return dcm_tsz[ord];
 }
 
 static const struct of_device_id ingenic_dma_dt_match[];
-static struct ingenic_dma_engine *ingenic_dma_parse_dt(struct platform_device *pdev)
+static struct ingenic_dma_engine *
+ingenic_dma_parse_dt(struct platform_device *pdev)
 {
 	const struct of_device_id *match;
 	struct ingenic_dma_engine *ingenic_dma;
 	u32 nr_chs;
 
-	if (!pdev->dev.of_node) {
+	if (!pdev->dev.of_node)
 		return ERR_PTR(-ENODEV);
-	}
 
 	match = of_match_node(ingenic_dma_dt_match, pdev->dev.of_node);
-	if (!match) {
+	if (!match)
 		return ERR_PTR(-ENODEV);
-	}
 
-	if (of_property_read_u32(pdev->dev.of_node, "#dma-channels", &nr_chs)) {
+	if (of_property_read_u32(pdev->dev.of_node, "#dma-channels", &nr_chs))
 		nr_chs = 32;
-	}
 
-	ingenic_dma = devm_kzalloc(&pdev->dev, sizeof(*ingenic_dma) +
-	                           sizeof(struct ingenic_dma_chan *) * nr_chs, GFP_KERNEL);
-	if (!ingenic_dma) {
+	ingenic_dma =
+		devm_kzalloc(&pdev->dev,
+			     sizeof(*ingenic_dma) +
+				     sizeof(struct ingenic_dma_chan *) * nr_chs,
+			     GFP_KERNEL);
+	if (!ingenic_dma)
 		return ERR_PTR(-ENOMEM);
-	}
 
 	ingenic_dma->dev = &pdev->dev;
 	ingenic_dma->nr_chs = nr_chs;
@@ -154,15 +153,15 @@ static struct ingenic_dma_engine *ingenic_dma_parse_dt(struct platform_device *p
 
 	/* Property is optional, if it doesn't exist the value will remain 0. */
 	of_property_read_u32(pdev->dev.of_node, "ingenic,reserved-chs",
-	                     &ingenic_dma->chan_reserved);
+			     &ingenic_dma->chan_reserved);
 
 	ingenic_dma->dma_type = 0;
-	of_property_read_u32(pdev->dev.of_node, "ingenic,bus-ctrl", &ingenic_dma->dma_type);
+	of_property_read_u32(pdev->dev.of_node, "ingenic,bus-ctrl",
+			     &ingenic_dma->dma_type);
 
 	if (!of_property_read_u32(pdev->dev.of_node, "ingenic,programed-chs",
-	                          &ingenic_dma->chan_programed)) {
+				  &ingenic_dma->chan_programed))
 		ingenic_dma->chan_reserved |= ingenic_dma->chan_programed;
-	}
 
 	if (HWATTR_SPECIAL_CH01_SUP(ingenic_dma->hwattr) &&
 	    of_property_read_bool(pdev->dev.of_node, "ingenic,special-chs")) {
@@ -174,15 +173,14 @@ static struct ingenic_dma_engine *ingenic_dma_parse_dt(struct platform_device *p
 	ingenic_dma->intc_ch = -1;
 	if (HWATTR_INTC_IRQ_SUP(ingenic_dma->hwattr) &&
 	    !of_property_read_u32(pdev->dev.of_node, "ingenic,intc-ch",
-	                          (u32 *)&ingenic_dma->intc_ch)) {
-
-		if (ingenic_dma->intc_ch >= ingenic_dma->nr_chs) {
+				  (u32 *)&ingenic_dma->intc_ch)) {
+		if (ingenic_dma->intc_ch >= ingenic_dma->nr_chs)
 			ingenic_dma->intc_ch = (ingenic_dma->nr_chs - 1);
-		}
 
 		if (BIT(ingenic_dma->intc_ch) & ingenic_dma->chan_reserved)
-			dev_warn(ingenic_dma->dev, "WARN: intc irq channel %d is already reserved\n",
-			         ingenic_dma->intc_ch);
+			dev_warn(ingenic_dma->dev,
+				 "WARN: intc irq channel %d is already reserved\n",
+				 ingenic_dma->intc_ch);
 
 		ingenic_dma->chan_reserved |= BIT(ingenic_dma->intc_ch);
 	}
@@ -194,6 +192,7 @@ static int dump_dma_hdesc(struct hdma_desc *desc, const char *d)
 {
 	int i;
 	unsigned long *p;
+
 	printk(KERN_DEBUG "%s(): %s\n", __func__, d);
 	p = (unsigned long *)desc;
 	for (i = 0; i < 8; i++) {
@@ -206,16 +205,17 @@ static int dump_dma_hdesc(struct hdma_desc *desc, const char *d)
 #endif
 
 static unsigned int build_one_desc(dma_addr_t saddr, dma_addr_t daddr,
-                                   unsigned int length, struct hdma_desc *desc)
+				   unsigned int length, struct hdma_desc *desc)
 {
-	unsigned len = length;
+	unsigned int len = length;
 
 	if (length < DTC_TC_MSK) {
-		desc->dcm = DCM_DAI | DCM_SAI | \
-		            (DCM_TSZ_AUTO << DCM_TSZ_SFT) | (DCM_RDIL_MAX << DCM_RDIL_SFT);
+		desc->dcm = DCM_DAI | DCM_SAI | (DCM_TSZ_AUTO << DCM_TSZ_SFT) |
+			    (DCM_RDIL_MAX << DCM_RDIL_SFT);
 		desc->dtc = len; /* DCM_TSZ_AUTO in bytes */
 	} else {
 		unsigned int tsz, transfer_shift;
+
 		len = ALIGN_DOWN(len, sizeof(uint32_t));
 		tsz = get_max_tsz(len, &transfer_shift);
 		desc->dcm = DCM_DAI | DCM_SAI | tsz << DCM_TSZ_SFT;
@@ -232,10 +232,10 @@ static unsigned int build_one_desc(dma_addr_t saddr, dma_addr_t daddr,
 	return len;
 }
 
-static unsigned int build_one_slave_desc(struct ingenic_dma_chan *dmac, dma_addr_t addr,
-        unsigned int length,
-        enum dma_transfer_direction direction,
-        struct hdma_desc *desc)
+static unsigned int build_one_slave_desc(struct ingenic_dma_chan *dmac,
+					 dma_addr_t addr, unsigned int length,
+					 enum dma_transfer_direction direction,
+					 struct hdma_desc *desc)
 {
 	enum dma_transfer_direction dir;
 	unsigned int rdil;
@@ -244,11 +244,10 @@ static unsigned int build_one_slave_desc(struct ingenic_dma_chan *dmac, dma_addr
 	desc->drt = dmac->slave_id;
 	desc->sd = 0;
 
-	if ((direction != DMA_DEV_TO_MEM) && (direction != DMA_MEM_TO_DEV)) {
+	if ((direction != DMA_DEV_TO_MEM) && (direction != DMA_MEM_TO_DEV))
 		dir = dmac->direction;
-	} else {
+	else
 		dir = direction;
-	}
 
 	if (dir == DMA_DEV_TO_MEM) {
 		desc->dta = addr;
@@ -261,16 +260,15 @@ static unsigned int build_one_slave_desc(struct ingenic_dma_chan *dmac, dma_addr
 	}
 
 	rdil = dmac->maxburst * dmac->transfer_width;
-	if (rdil > 4) {
+	if (rdil > 4)
 		rdil = min((int)fls(rdil) + 1, (int)DCM_RDIL_MAX);
-	}
 
 	WARN_ON(length & (~DTC_TC_MSK));
-	if (WARN_ON(!IS_ALIGNED(length, dmac->transfer_width))) {
-		desc->dtc = ALIGN_DOWN((length & DTC_TC_MSK), dmac->transfer_width);
-	} else {
+	if (WARN_ON(!IS_ALIGNED(length, dmac->transfer_width)))
+		desc->dtc =
+			ALIGN_DOWN((length & DTC_TC_MSK), dmac->transfer_width);
+	else
 		desc->dtc = (length & DTC_TC_MSK);
-	}
 	desc->dcm |= DCM_TSZ_MSK | (rdil << DCM_RDIL_SFT);
 
 	return desc->dtc;
@@ -287,32 +285,33 @@ static void ingenic_dma_free_swdesc(struct virt_dma_desc *vd)
 
 	spin_lock_irqsave(&dmac->hdesc_lock, flags);
 	if (dmac->hdesc_pool) {
-		for (i = 0; i < sdesc->nb_desc; i++) {
-			dma_pool_free(dmac->hdesc_pool, sdesc->hw_desc[i], sdesc->hw_desc_dma[i]);
-		}
+		for (i = 0; i < sdesc->nb_desc; i++)
+			dma_pool_free(dmac->hdesc_pool, sdesc->hw_desc[i],
+				      sdesc->hw_desc_dma[i]);
 		dmac->hdesc_num -= sdesc->nb_desc;
 	}
 	spin_unlock_irqrestore(&dmac->hdesc_lock, flags);
 
 	kfree(sdesc);
-	return;
 }
 
-static struct ingenic_dma_sdesc *ingenic_dma_alloc_swdesc(struct ingenic_dma_chan *dmac, int num_hdesc)
+static struct ingenic_dma_sdesc *
+ingenic_dma_alloc_swdesc(struct ingenic_dma_chan *dmac, int num_hdesc)
 {
 	struct ingenic_dma_sdesc *sdesc;
 	int i;
 	unsigned long flags;
 
 	spin_lock_irqsave(&dmac->hdesc_lock, flags);
-	if (num_hdesc > (dmac->hdesc_max - dmac->hdesc_num) || !dmac->hdesc_pool) {
+	if (num_hdesc > (dmac->hdesc_max - dmac->hdesc_num) ||
+	    !dmac->hdesc_pool) {
 		spin_unlock_irqrestore(&dmac->hdesc_lock, flags);
 		return NULL;
 	}
 
-	sdesc = (struct ingenic_dma_sdesc *)kzalloc(sizeof(struct ingenic_dma_sdesc) +
-	        num_hdesc * (sizeof(void **) + sizeof(dma_addr_t)),
-	        GFP_NOWAIT);
+	sdesc = kzalloc(sizeof(struct ingenic_dma_sdesc) +
+			num_hdesc * (sizeof(void **) + sizeof(dma_addr_t)),
+			GFP_NOWAIT);
 	if (!sdesc) {
 		spin_unlock_irqrestore(&dmac->hdesc_lock, flags);
 		return NULL;
@@ -323,14 +322,15 @@ static struct ingenic_dma_sdesc *ingenic_dma_alloc_swdesc(struct ingenic_dma_cha
 	sdesc->dmac = dmac;
 
 	for (i = 0; i < num_hdesc; i++) {
-		sdesc->hw_desc[i] = dma_pool_alloc(dmac->hdesc_pool, GFP_NOWAIT, &sdesc->hw_desc_dma[i]);
-		pr_debug("sdesc->hw_desc[%d] = %p, sdesc->hw_desc_dma[%d] = 0x%08x\n",
-		         i, sdesc->hw_desc[i],
-		         i, sdesc->hw_desc_dma[i]);
+		sdesc->hw_desc[i] = dma_pool_alloc(dmac->hdesc_pool, GFP_NOWAIT,
+						   &sdesc->hw_desc_dma[i]);
+		pr_debug(
+			"sdesc->hw_desc[%d] = %p, sdesc->hw_desc_dma[%d] = 0x%08x\n",
+			i, sdesc->hw_desc[i], i, sdesc->hw_desc_dma[i]);
 		if (!sdesc->hw_desc[i]) {
 			dev_err(&dmac->vc.chan.dev->device,
-			        "%s(): Couldn't allocate the hw_desc from dma_pool %p\n",
-			        __func__, dmac->hdesc_pool);
+				"%s(): Couldn't allocate the hw_desc from dma_pool %p\n",
+				__func__, dmac->hdesc_pool);
 			spin_unlock_irqrestore(&dmac->hdesc_lock, flags);
 			goto err;
 		}
@@ -346,7 +346,8 @@ err:
 
 #ifdef CONFIG_INGENIC_DMA_RECEIVE_DXTERNAL_DECIDE
 static void ingenic_dma_use_external_trigger(struct dma_chan *chan,
-        struct ingenic_dma_sdesc *sdesc, unsigned int desc_len)
+					     struct ingenic_dma_sdesc *sdesc,
+					     unsigned int desc_len)
 {
 	struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
 	int i;
@@ -357,38 +358,53 @@ static void ingenic_dma_use_external_trigger(struct dma_chan *chan,
 			if (sdesc->hw_desc[i]->drt == INGENIC_DMA_REQ_CAN0_TX ||
 			    sdesc->hw_desc[i]->drt == INGENIC_DMA_REQ_CAN1_TX) {
 				sdesc->hw_desc[i]->dcm = DCM_SAI | DCM_DAI;
-				des_offset = sdesc->hw_desc[i]->dtc & (~DTC_TC_MSK);
-				sdesc->hw_desc[i]->dtc = sdesc->hw_desc[i]->dtc - des_offset;
+				des_offset = sdesc->hw_desc[i]->dtc &
+					     (~DTC_TC_MSK);
+				sdesc->hw_desc[i]->dtc =
+					sdesc->hw_desc[i]->dtc - des_offset;
 				sdesc->hw_desc[i]->dtc /= 4;
 				sdesc->hw_desc[i]->dtc += des_offset;
-			} else if (sdesc->hw_desc[i]->drt == INGENIC_DMA_REQ_CAN0_RX ||
-			           sdesc->hw_desc[i]->drt == INGENIC_DMA_REQ_CAN1_RX) {
-				des_offset = sdesc->hw_desc[i]->dtc & (~DTC_TC_MSK);
-				sdesc->hw_desc[i]->dtc = sdesc->hw_desc[i]->dtc - des_offset;
+			} else if (sdesc->hw_desc[i]->drt ==
+					   INGENIC_DMA_REQ_CAN0_RX ||
+				   sdesc->hw_desc[i]->drt ==
+					   INGENIC_DMA_REQ_CAN1_RX) {
+				des_offset = sdesc->hw_desc[i]->dtc &
+					     (~DTC_TC_MSK);
+				sdesc->hw_desc[i]->dtc =
+					sdesc->hw_desc[i]->dtc - des_offset;
 				sdesc->hw_desc[i]->dtc /= 16;
 				sdesc->hw_desc[i]->dtc += des_offset;
-				sdesc->hw_desc[i]->dcm = DCM_DAI | DCM_SAIW | DCM_TSZ_EXTR;
-				writel(JZCAN_RX_DATA_OFFSET, dmac->engine->iomem + DSN0);
-			} else if ((sdesc->hw_desc[i]->drt == INGENIC_DMA_REQ_UART0_RX) ||
-			           (sdesc->hw_desc[i]->drt == INGENIC_DMA_REQ_UART1_RX) ||
-			           (sdesc->hw_desc[i]->drt == INGENIC_DMA_REQ_UART2_RX) ||
-			           (sdesc->hw_desc[i]->drt == INGENIC_DMA_REQ_UART3_RX)) {
+				sdesc->hw_desc[i]->dcm = DCM_DAI | DCM_SAIW |
+							 DCM_TSZ_EXTR;
+				writel(JZCAN_RX_DATA_OFFSET,
+				       dmac->engine->iomem + DSN0);
+			} else if ((sdesc->hw_desc[i]->drt ==
+				    INGENIC_DMA_REQ_UART0_RX) ||
+				   (sdesc->hw_desc[i]->drt ==
+				    INGENIC_DMA_REQ_UART1_RX) ||
+				   (sdesc->hw_desc[i]->drt ==
+				    INGENIC_DMA_REQ_UART2_RX) ||
+				   (sdesc->hw_desc[i]->drt ==
+				    INGENIC_DMA_REQ_UART3_RX)) {
 				sdesc->hw_desc[i]->dcm &= ~DCM_RDIL_MSK;
 				sdesc->hw_desc[i]->dcm &= ~DCM_TSZ_MSK;
-				sdesc->hw_desc[i]->dcm |= DCM_DAI | DCM_TSZ_EXTR;
+				sdesc->hw_desc[i]->dcm |= DCM_DAI |
+							  DCM_TSZ_EXTR;
 			} else {
 				/* add other need external trigger controller*/
 			}
 
-			if (i) {
+			if (i)
 				sdesc->hw_desc[i - 1]->dcm |= DCM_LINK;
-			}
 		}
 		sdesc->hw_desc[i - 1]->dcm |= DCM_TIE;
 	} else if (dmac->engine->dma_type == AHB_MCU_PDMA) {
 #if defined(CONFIG_SOC_X2600) || defined(CONFIG_SOC_AD100)
 		for (i = 0; i < desc_len; i++) {
-			if ((sdesc->hw_desc[i]->drt == INGENIC_DMA_REQ_SADC_SEQ1_RX) || (sdesc->hw_desc[i]->drt == INGENIC_DMA_REQ_SADC_SEQ2_RX)) {
+			if ((sdesc->hw_desc[i]->drt ==
+			     INGENIC_DMA_REQ_SADC_SEQ1_RX) ||
+			    (sdesc->hw_desc[i]->drt ==
+			     INGENIC_DMA_REQ_SADC_SEQ2_RX)) {
 				sdesc->hw_desc[i]->dcm &= ~DCM_TSZ_MSK;
 				sdesc->hw_desc[i]->dcm &= ~DCM_DAI;
 				sdesc->hw_desc[i]->dcm &= ~DCM_PORT_MSK;
@@ -403,9 +419,8 @@ static void ingenic_dma_use_external_trigger(struct dma_chan *chan,
 				/* add other need external trigger controller*/
 			}
 
-			if (i) {
+			if (i)
 				sdesc->hw_desc[i - 1]->dcm |= DCM_LINK;
-			}
 		}
 		sdesc->hw_desc[i - 1]->dcm |= DCM_TIE;
 #endif
@@ -413,26 +428,28 @@ static void ingenic_dma_use_external_trigger(struct dma_chan *chan,
 }
 #endif
 
-static struct dma_async_tx_descriptor *ingenic_dma_prep_slave_sg(
-    struct dma_chan *chan, struct scatterlist *sgl,
-    unsigned int sg_len, enum dma_transfer_direction direction,
-    unsigned long flags, void *context)
+static struct dma_async_tx_descriptor *
+ingenic_dma_prep_slave_sg(struct dma_chan *chan, struct scatterlist *sgl,
+			  unsigned int sg_len,
+			  enum dma_transfer_direction direction,
+			  unsigned long flags, void *context)
 {
 	struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
 	struct ingenic_dma_sdesc *sdesc;
 	int i;
 
 	sdesc = ingenic_dma_alloc_swdesc(dmac, sg_len);
-	if (!sdesc) {
+	if (!sdesc)
 		return NULL;
-	}
 
 	for (i = 0; i < sg_len; i++) {
-		sdesc->len += build_one_slave_desc(dmac, sg_dma_address(&sgl[i]),
-		                                   sg_dma_len(&sgl[i]), direction, sdesc->hw_desc[i]);
+		sdesc->len += build_one_slave_desc(
+			dmac, sg_dma_address(&sgl[i]), sg_dma_len(&sgl[i]),
+			direction, sdesc->hw_desc[i]);
 		if (i) {
 			sdesc->hw_desc[i - 1]->dcm |= DCM_LINK;
-			sdesc->hw_desc[i - 1]->dtc |= PHY_TO_DESC_DOA(sdesc->hw_desc_dma[i]);
+			sdesc->hw_desc[i - 1]->dtc |=
+				PHY_TO_DESC_DOA(sdesc->hw_desc_dma[i]);
 		}
 	}
 	sdesc->hw_desc[i - 1]->dcm |= DCM_TIE;
@@ -446,10 +463,11 @@ static struct dma_async_tx_descriptor *ingenic_dma_prep_slave_sg(
 	return vchan_tx_prep(&dmac->vc, &sdesc->vd, flags);
 }
 
-static struct dma_async_tx_descriptor *ingenic_dma_prep_dma_cyclic(
-    struct dma_chan *chan, dma_addr_t buf_addr, size_t buf_len,
-    size_t period_len, enum dma_transfer_direction direction,
-    unsigned long flags)
+static struct dma_async_tx_descriptor *
+ingenic_dma_prep_dma_cyclic(struct dma_chan *chan, dma_addr_t buf_addr,
+			    size_t buf_len, size_t period_len,
+			    enum dma_transfer_direction direction,
+			    unsigned long flags)
 {
 	struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
 	unsigned int periods = buf_len / period_len;
@@ -457,16 +475,18 @@ static struct dma_async_tx_descriptor *ingenic_dma_prep_dma_cyclic(
 	int i;
 
 	sdesc = ingenic_dma_alloc_swdesc(dmac, periods);
-	if (!sdesc) {
+	if (!sdesc)
 		return NULL;
-	}
 
 	for (i = 0; i < periods; i++) {
-		sdesc->len += build_one_slave_desc(dmac, buf_addr + (i * period_len),
-		                                   period_len, direction, sdesc->hw_desc[i]);
+		sdesc->len += build_one_slave_desc(dmac,
+						   buf_addr + (i * period_len),
+						   period_len, direction,
+						   sdesc->hw_desc[i]);
 		if (i) {
 			sdesc->hw_desc[i - 1]->dcm |= DCM_LINK | DCM_TIE;
-			sdesc->hw_desc[i - 1]->dtc |= PHY_TO_DESC_DOA(sdesc->hw_desc_dma[i]);
+			sdesc->hw_desc[i - 1]->dtc |=
+				PHY_TO_DESC_DOA(sdesc->hw_desc_dma[i]);
 		}
 	}
 
@@ -484,19 +504,16 @@ static struct dma_async_tx_descriptor *ingenic_dma_prep_dma_cyclic(
 	return vchan_tx_prep(&dmac->vc, &sdesc->vd, flags);
 }
 
-static struct dma_async_tx_descriptor *ingenic_dma_prep_dma_memcpy(struct dma_chan *chan,
-        dma_addr_t dma_dest,
-        dma_addr_t dma_src,
-        size_t len,
-        unsigned long flags)
+static struct dma_async_tx_descriptor *
+ingenic_dma_prep_dma_memcpy(struct dma_chan *chan, dma_addr_t dma_dest,
+			    dma_addr_t dma_src, size_t len, unsigned long flags)
 {
 	struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
 	struct ingenic_dma_sdesc *sdesc;
 
 	sdesc = ingenic_dma_alloc_swdesc(dmac, 1);
-	if (!sdesc) {
+	if (!sdesc)
 		return NULL;
-	}
 
 	sdesc->len = build_one_desc(dma_src, dma_dest, len, sdesc->hw_desc[0]);
 	sdesc->hw_desc[0]->dcm |= DCM_TIE;
@@ -509,8 +526,8 @@ static struct dma_async_tx_descriptor *ingenic_dma_prep_dma_memcpy(struct dma_ch
 
 #if 0
 static int build_dma_sg_desc(struct ingenic_dma_sdesc *sdesc,
-                             struct scatterlist *dst_sg, unsigned int dst_nents,
-                             struct scatterlist *src_sg, unsigned int src_nents)
+			     struct scatterlist *dst_sg, unsigned int dst_nents,
+			     struct scatterlist *src_sg, unsigned int src_nents)
 {
 	int src_sg_avail = 0;
 	int dst_sg_avail = 0;
@@ -524,72 +541,69 @@ static int build_dma_sg_desc(struct ingenic_dma_sdesc *sdesc,
 	dst_sg_avail = sg_dma_len(src_sg);
 	src_sg_avail = sg_dma_len(dst_sg);
 	while (true) {
-		src_addr = sg_dma_address(src_sg) + sg_dma_len(src_sg) - src_sg_avail;
-		dst_addr = sg_dma_address(dst_sg) + sg_dma_len(dst_sg) - dst_sg_avail;
+		src_addr = sg_dma_address(src_sg) + sg_dma_len(src_sg) -
+			   src_sg_avail;
+		dst_addr = sg_dma_address(dst_sg) + sg_dma_len(dst_sg) -
+			   dst_sg_avail;
 
 		size = min(src_sg_avail, dst_sg_avail);
 		size = min(size, (DTC_TC_MSK & (~0x3)));
 
-		if (NULL != sdesc) {
-			sdesc->len += build_one_desc(src_addr, dst_addr, size, sdesc->hw_desc[i]);
+		if (sdesc != NULL) {
+			sdesc->len += build_one_desc(src_addr, dst_addr, size,
+						     sdesc->hw_desc[i]);
 			if (i) {
 				sdesc->hw_desc[i - 1]->dcm |= DCM_LINK;
-				sdesc->hw_desc[i - 1]->dtc |= PHY_TO_DESC_DOA(sdesc->hw_desc_dma[i]);
+				sdesc->hw_desc[i - 1]->dtc |=
+					PHY_TO_DESC_DOA(sdesc->hw_desc_dma[i]);
 			}
 		}
 
 		dst_sg_avail -= size;
 		src_sg_avail -= size;
 
-		if (0 == src_sg_avail) {
-			if (0 == src_nents) {
+		if (src_sg_avail == 0) {
+			if (src_nents == 0)
 				break;
-			}
 			src_sg = sg_next(src_sg);
 			src_sg_avail = sg_dma_len(src_sg);
 			src_nents--;
 		}
 
-		if (0 == dst_sg_avail) {
-			if (0 == dst_nents) {
+		if (dst_sg_avail == 0) {
+			if (dst_nents == 0)
 				break;
-			}
 			dst_sg = sg_next(dst_sg);
 			dst_sg_avail = sg_dma_len(dst_sg);
 			dst_nents--;
 		}
 		i++;
 	}
-	if (sdesc) {
+	if (sdesc)
 		sdesc->hw_desc[i]->dcm |= DCM_TIE;
-	}
 	return ++i;
 }
 
-static struct dma_async_tx_descriptor *ingenic_dma_prep_dma_sg(
-    struct dma_chan *chan,
-    struct scatterlist *dst_sg, unsigned int dst_nents,
-    struct scatterlist *src_sg, unsigned int src_nents,
-    unsigned long flags)
+static struct dma_async_tx_descriptor *
+ingenic_dma_prep_dma_sg(struct dma_chan *chan, struct scatterlist *dst_sg,
+			unsigned int dst_nents, struct scatterlist *src_sg,
+			unsigned int src_nents, unsigned long flags)
 {
 	struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
 	struct ingenic_dma_sdesc *sdesc;
 	int hw_nums;
 
-	if (0 == dst_nents || 0 == src_nents) {
+	if (0 == dst_nents || 0 == src_nents)
 		return NULL;
-	}
 
-	if (NULL == dst_sg || NULL == src_sg) {
+	if (NULL == dst_sg || NULL == src_sg)
 		return NULL;
-	}
 
 	hw_nums = build_dma_sg_desc(NULL, dst_sg, dst_nents, src_sg, src_nents);
 
 	sdesc = ingenic_dma_alloc_swdesc(dmac, hw_nums);
-	if (!sdesc) {
+	if (!sdesc)
 		return NULL;
-	}
 
 	build_dma_sg_desc(sdesc, dst_sg, dst_nents, src_sg, src_nents);
 
@@ -600,7 +614,8 @@ static struct dma_async_tx_descriptor *ingenic_dma_prep_dma_sg(
 }
 #endif
 
-static size_t ingenic_dma_desc_residue(struct ingenic_dma_chan *dmac, struct ingenic_dma_sdesc *sdesc)
+static size_t ingenic_dma_desc_residue(struct ingenic_dma_chan *dmac,
+				       struct ingenic_dma_sdesc *sdesc)
 {
 	unsigned int residue = 0, shift, pass = 0;
 	unsigned int i;
@@ -621,9 +636,8 @@ static size_t ingenic_dma_desc_residue(struct ingenic_dma_chan *dmac, struct ing
 		if (start <= compare && end > compare) {
 			pass += (compare - start);
 			break;
-		} else {
-			pass += sdesc->hw_desc[i]->dtc << shift;
 		}
+		pass += sdesc->hw_desc[i]->dtc << shift;
 	}
 
 	residue = sdesc->len - pass;
@@ -631,8 +645,8 @@ static size_t ingenic_dma_desc_residue(struct ingenic_dma_chan *dmac, struct ing
 }
 
 static enum dma_status ingenic_dma_tx_status(struct dma_chan *chan,
-        dma_cookie_t cookie,
-        struct dma_tx_state *txstate)
+					     dma_cookie_t cookie,
+					     struct dma_tx_state *txstate)
 {
 	struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
 	struct virt_dma_desc *vd;
@@ -640,20 +654,19 @@ static enum dma_status ingenic_dma_tx_status(struct dma_chan *chan,
 	unsigned long flags;
 
 	status = dma_cookie_status(chan, cookie, txstate);
-	if ((status == DMA_COMPLETE) || (txstate == NULL)) {
+	if ((status == DMA_COMPLETE) || (txstate == NULL))
 		return status;
-	}
 
 	spin_lock_irqsave(&dmac->vc.lock, flags);
 
 	vd = vchan_find_desc(&dmac->vc, cookie);
-	if (vd) {
+	if (vd)
 		dma_set_residue(txstate, to_ingenic_dma_sdesc(vd)->len);
-	} else if (dmac->sdesc && cookie == dmac->sdesc->vd.tx.cookie) {
-		dma_set_residue(txstate, ingenic_dma_desc_residue(dmac, dmac->sdesc));
-	} else {
+	else if (dmac->sdesc && cookie == dmac->sdesc->vd.tx.cookie)
+		dma_set_residue(txstate,
+				ingenic_dma_desc_residue(dmac, dmac->sdesc));
+	else
 		dma_set_residue(txstate, 0);
-	}
 
 	spin_unlock_irqrestore(&dmac->vc.lock, flags);
 	return status;
@@ -661,15 +674,14 @@ static enum dma_status ingenic_dma_tx_status(struct dma_chan *chan,
 
 static void ingenic_dma_start_trans(struct ingenic_dma_chan *dmac)
 {
-	static struct virt_dma_desc *vd = NULL;
+	static struct virt_dma_desc *vd;
 	struct ingenic_dma_sdesc *sdesc;
 	int i;
 
 	if (!dmac->sdesc) {
 		vd = vchan_next_desc(&dmac->vc);
-		if (!vd) {
+		if (!vd)
 			return;
-		}
 
 		list_del(&vd->node);
 
@@ -689,18 +701,20 @@ static void ingenic_dma_start_trans(struct ingenic_dma_chan *dmac)
 			 * sequence in response to the completion of processing the
 			 * previous descriptor
 			 */
-			for (i = 0; i < sdesc->nb_desc; i++) {
+			for (i = 0; i < sdesc->nb_desc; i++)
 				sdesc->hw_desc[i]->dcm &= ~DCM_LINK;
-			}
 		}
 
 		for (i = 0; i < sdesc->nb_desc; i++) {
 			int j;
 			uint32_t *vaddr = (void *)sdesc->hw_desc[i];
-			for (j = 0; j < 8; j++) {
-				pr_debug("<%d>: &vaddr[0] %p vaddr[0] %x\n", i, &vaddr[j], vaddr[j]);
-			}
-			pr_debug("sdesc->hw_desc_dma[0] 0x%08x dmac->iomem %p\n", sdesc->hw_desc_dma[i], dmac->iomem);
+
+			for (j = 0; j < 8; j++)
+				pr_debug("<%d>: &vaddr[0] %p vaddr[0] %x\n", i,
+					 &vaddr[j], vaddr[j]);
+			pr_debug(
+				"sdesc->hw_desc_dma[0] 0x%08x dmac->iomem %p\n",
+				sdesc->hw_desc_dma[i], dmac->iomem);
 		}
 
 		sdesc->curr_desc = 0;
@@ -724,10 +738,9 @@ static void ingenic_dma_start_trans(struct ingenic_dma_chan *dmac)
 	writel(BIT(dmac->id), dmac->engine->iomem + DDRS);
 	/* transfer start */
 	dev_dbg(chan2dev(&dmac->vc.chan), "dcs:%x start transfer\n",
-	        readl(dmac->iomem + CH_DCS));
+		readl(dmac->iomem + CH_DCS));
 
 	writel(sdesc->dcs | DCS_CTE, dmac->iomem + CH_DCS);
-	return;
 }
 
 static void ingenic_dma_issue_pending(struct dma_chan *chan)
@@ -737,9 +750,8 @@ static void ingenic_dma_issue_pending(struct dma_chan *chan)
 
 	spin_lock_irqsave(&dmac->vc.lock, flags);
 
-	if (vchan_issue_pending(&dmac->vc) && !dmac->sdesc) {
+	if (vchan_issue_pending(&dmac->vc) && !dmac->sdesc)
 		ingenic_dma_start_trans(dmac);
-	}
 
 	spin_unlock_irqrestore(&dmac->vc.lock, flags);
 }
@@ -748,49 +760,36 @@ static void ingenic_dma_issue_pending(struct dma_chan *chan)
 /*
  *  get dma current transfer address
  */
-static dma_addr_t jzdma_get_current_trans_addr(struct dma_chan *chan,
-        dma_addr_t *dst_addr,
-        dma_addr_t *src_addr,
-        enum dma_transfer_direction
-        direction) {
+static dma_addr_t
+jzdma_get_current_trans_addr(struct dma_chan *chan, dma_addr_t *dst_addr,
+			     dma_addr_t *src_addr,
+			     enum dma_transfer_direction direction)
+{
 	struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
 	dma_addr_t ret_val = 0;
 
 	if (!dmac->sdesc)
-	{
 		return 0;
-	}
 	if (dmac->sdesc->status == STAT_STOPPED)
-	{
 		return 0;
-	}
 
-	if (direction ==  DMA_MEM_TO_DEV)
-	{
+	if (direction == DMA_MEM_TO_DEV) {
 		ret_val = readl(dmac->iomem + CH_DSA);
-		if (src_addr) {
+		if (src_addr)
 			*src_addr = ret_val;
-		}
-		if (dst_addr) {
+		if (dst_addr)
 			*dst_addr = readl(dmac->iomem + CH_DTA);
-		}
-	} else if (direction == DMA_DEV_TO_MEM)
-	{
+	} else if (direction == DMA_DEV_TO_MEM) {
 		ret_val = readl(dmac->iomem + CH_DTA);
-		if (dst_addr) {
+		if (dst_addr)
 			*dst_addr = ret_val;
-		}
-		if (src_addr) {
+		if (src_addr)
 			*src_addr = readl(dmac->iomem + CH_DSA);
-		}
-	} else if (direction == DMA_MEM_TO_MEM)
-	{
-		if (dst_addr) {
+	} else if (direction == DMA_MEM_TO_MEM) {
+		if (dst_addr)
 			*dst_addr = readl(dmac->iomem + CH_DTA);
-		}
-		if (src_addr) {
+		if (src_addr)
 			*src_addr = readl(dmac->iomem + CH_DSA);
-		}
 	}
 
 	return ret_val;
@@ -808,15 +807,19 @@ static int ingenic_dma_terminate_all(struct dma_chan *chan)
 #ifdef AIC_USES_PDMA
 	/* the part handler audio driver */
 #ifdef CONFIG_SOC_X1000
-	if (dmac->slave_id == INGENIC_DMA_REQ_AIC_TX || dmac->slave_id == INGENIC_DMA_REQ_AIC_RX
+	if (dmac->slave_id == INGENIC_DMA_REQ_AIC_TX ||
+	    dmac->slave_id == INGENIC_DMA_REQ_AIC_RX
 #else
-	if (dmac->slave_id == INGENIC_DMA_REQ_AIC_LOOP_RX || dmac->slave_id == INGENIC_DMA_REQ_AIC_TX || dmac->slave_id == INGENIC_DMA_REQ_AIC_RX
+	if (dmac->slave_id == INGENIC_DMA_REQ_AIC_LOOP_RX ||
+	    dmac->slave_id == INGENIC_DMA_REQ_AIC_TX ||
+	    dmac->slave_id == INGENIC_DMA_REQ_AIC_RX
 #endif
 #ifdef CONFIG_SND_ASOC_INGENIC_DMIC
 	    || dmac->slave_id == INGENIC_DMA_REQ_DMIC_RX
 #endif
-	    || dmac->slave_id == INGENIC_DMA_REQ_PCM_TX || dmac->slave_id == INGENIC_DMA_REQ_PCM_RX) {
-		if (dmac->sdesc) {  /*DMA transfer is running*/
+	    || dmac->slave_id == INGENIC_DMA_REQ_PCM_TX ||
+	    dmac->slave_id == INGENIC_DMA_REQ_PCM_RX) {
+		if (dmac->sdesc) { /*DMA transfer is running*/
 			if (dmac->sdesc->status != STAT_STOPPED) {
 				dmac->sdesc->status = STAT_STOPPED;
 				writel(0, dmac->iomem + CH_DCS);
@@ -835,8 +838,9 @@ static int ingenic_dma_terminate_all(struct dma_chan *chan)
 		return ret;
 	}
 #endif
-	if (dmac->sdesc) {  /*DMA transfer is running*/
+	if (dmac->sdesc) { /*DMA transfer is running*/
 		int i;
+
 		ret = -EBUSY;
 		if (dmac->sdesc->status != STAT_STOPPED) {
 			dmac->sdesc->status = STAT_STOPPED;
@@ -853,6 +857,7 @@ static int ingenic_dma_terminate_all(struct dma_chan *chan)
 				 * can clear LINK on runtime
 				 */
 				unsigned int dcm = readl(dmac->iomem + CH_DCM);
+
 				if (dcm & DCM_LINK) {
 					dcm &= ~DCM_LINK;
 					writel(dcm, dmac->iomem + CH_DCM);
@@ -861,11 +866,13 @@ static int ingenic_dma_terminate_all(struct dma_chan *chan)
 				if (dmac->sdesc->cyclic) {
 					/* direct disable dma transfer. */
 					writel(0, dmac->iomem + CH_DCS);
-					ingenic_dma_free_swdesc(&dmac->sdesc->vd);
+					ingenic_dma_free_swdesc(
+						&dmac->sdesc->vd);
 					dmac->sdesc = NULL;
 				}
 			}
-		} else if (readl(dmac->iomem + CH_DRT) != INGENIC_DMA_REQ_AUTO_TX) {
+		} else if (readl(dmac->iomem + CH_DRT) !=
+			   INGENIC_DMA_REQ_AUTO_TX) {
 			writel(0, dmac->iomem + CH_DCS);
 			ingenic_dma_free_swdesc(&dmac->sdesc->vd);
 			dmac->sdesc->status = STAT_STOPPED;
@@ -873,7 +880,7 @@ static int ingenic_dma_terminate_all(struct dma_chan *chan)
 			complete(&dmac->completion);
 			ret = 0; /*DMA transfer force stop !!!!!*/
 		}
-	} else {    /*DMA transfer already stoped*/
+	} else { /*DMA transfer already stoped*/
 		writel(0, dmac->iomem + CH_DCS);
 	}
 
@@ -890,40 +897,35 @@ static int ingenic_dma_wait_terminate_complete(struct dma_chan *chan)
 {
 	struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
 
-	if (dmac->sdesc) {
+	if (dmac->sdesc)
 		wait_for_completion(&dmac->completion);
-	}
 	return 0;
 }
 
-static int ingenic_dma_config(struct dma_chan *chan, struct dma_slave_config *config)
+static int ingenic_dma_config(struct dma_chan *chan,
+			      struct dma_slave_config *config)
 {
 	struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
 	enum dma_slave_buswidth transfer_width;
 
-	if (!config) {
+	if (!config)
 		return -EINVAL;
-	}
 
 	switch (config->direction) {
 	case DMA_MEM_TO_DEV:
-		if (!config->dst_addr_width || !config->dst_addr) {
+		if (!config->dst_addr_width || !config->dst_addr)
 			return -EINVAL;
-		}
-		if (!config->dst_maxburst) {
+		if (!config->dst_maxburst)
 			config->dst_maxburst = 1;
-		}
 		transfer_width = config->dst_addr_width;
 		dmac->slave_addr = config->dst_addr;
 		dmac->maxburst = config->dst_maxburst;
 		break;
 	case DMA_DEV_TO_MEM:
-		if (!config->src_addr_width || !config->src_addr) {
+		if (!config->src_addr_width || !config->src_addr)
 			return -EINVAL;
-		}
-		if (!config->src_maxburst) {
+		if (!config->src_maxburst)
 			config->src_maxburst = 1;
-		}
 		transfer_width = config->src_addr_width;
 		dmac->slave_addr = config->src_addr;
 		dmac->maxburst = config->src_maxburst;
@@ -951,7 +953,8 @@ static int ingenic_dma_config(struct dma_chan *chan, struct dma_slave_config *co
 	return 0;
 }
 
-static void pdma_handle_chan_irq(struct ingenic_dma_engine *ingenic_dma, int ch_id)
+static void pdma_handle_chan_irq(struct ingenic_dma_engine *ingenic_dma,
+				 int ch_id)
 {
 	struct ingenic_dma_chan *dmac = ingenic_dma->chan[ch_id];
 	struct ingenic_dma_sdesc *sdesc;
@@ -964,11 +967,11 @@ static void pdma_handle_chan_irq(struct ingenic_dma_engine *ingenic_dma, int ch_
 
 	if (dcs & DCS_AR)
 		dev_warn(&dmac->vc.chan.dev->device,
-		         "address error (DCS=0x%x)\n", dcs);
+			 "address error (DCS=0x%x)\n", dcs);
 
 	if (dcs & DCS_HLT)
 		dev_warn(&dmac->vc.chan.dev->device,
-		         "channel halt (DCS=0x%x)\n", dcs);
+			 "channel halt (DCS=0x%x)\n", dcs);
 	sdesc = dmac->sdesc;
 	if (sdesc) {
 		if (sdesc->status == STAT_STOPPED) {
@@ -985,7 +988,7 @@ static void pdma_handle_chan_irq(struct ingenic_dma_engine *ingenic_dma, int ch_
 		ingenic_dma_start_trans(dmac);
 	} else {
 		dev_warn(&dmac->vc.chan.dev->device,
-		         "channel irq with no active transfer, channel stop\n");
+			 "channel irq with no active transfer, channel stop\n");
 	}
 
 	spin_unlock(&dmac->vc.lock);
@@ -993,17 +996,17 @@ static void pdma_handle_chan_irq(struct ingenic_dma_engine *ingenic_dma, int ch_
 
 static irqreturn_t pdma_int_handler(int irq, void *dev)
 {
-	struct ingenic_dma_engine *ingenic_dma = (struct ingenic_dma_engine *)dev;
+	struct ingenic_dma_engine *ingenic_dma =
+		(struct ingenic_dma_engine *)dev;
 	unsigned long pending, dmac;
 	int i;
 
 	pending = readl(ingenic_dma->iomem + DIRQP);
 	writel(~pending, ingenic_dma->iomem + DIRQP);
 
-	for (i = 0; i < ingenic_dma->nr_chs ; i++) {
-		if (!(pending & (1 << i))) {
+	for (i = 0; i < ingenic_dma->nr_chs; i++) {
+		if (!(pending & (1 << i)))
 			continue;
-		}
 		pdma_handle_chan_irq(ingenic_dma, i);
 	}
 
@@ -1021,20 +1024,21 @@ static irqreturn_t pdmam_int_handler(int irq, void *dev)
 
 static irqreturn_t pdmad_int_handler(int irq, void *dev)
 {
-	struct ingenic_dma_engine *ingenic_dma = (struct ingenic_dma_engine *)dev;
+	struct ingenic_dma_engine *ingenic_dma =
+		(struct ingenic_dma_engine *)dev;
 	unsigned long pending;
 	int i;
 
 	pending = readl(ingenic_dma->iomem + DIP);
-	writel(readl(ingenic_dma->iomem + DIP) & (~pending), ingenic_dma->iomem + DIC);
+	writel(readl(ingenic_dma->iomem + DIP) & (~pending),
+	       ingenic_dma->iomem + DIC);
 
 	for (i = 0; i < ingenic_dma->nr_chs; i++) {
 		struct ingenic_dma_chan *dmac = ingenic_dma->chan[i];
 		struct ingenic_dma_sdesc *sdesc;
 
-		if (!(pending & (1 << i))) {
+		if (!(pending & (1 << i)))
 			continue;
-		}
 		sdesc = dmac->sdesc;
 		if (sdesc && sdesc->cyclic) {
 			spin_lock(&dmac->vc.lock);
@@ -1043,20 +1047,18 @@ static irqreturn_t pdmad_int_handler(int irq, void *dev)
 		}
 	}
 	return IRQ_HANDLED;
-
 }
 
 static int ingenic_dma_alloc_chan_resources(struct dma_chan *chan)
 {
 	struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
 
-	dmac->hdesc_pool = dma_pool_create(dev_name(&chan->dev->device),
-	                                   chan->device->dev,
-	                                   sizeof(struct hdma_desc),
-	                                   0, PAGE_SIZE);
+	dmac->hdesc_pool =
+		dma_pool_create(dev_name(&chan->dev->device), chan->device->dev,
+				sizeof(struct hdma_desc), 0, PAGE_SIZE);
 	if (!dmac->hdesc_pool) {
 		dev_err(&chan->dev->device,
-		        "failed to allocate descriptor pool\n");
+			"failed to allocate descriptor pool\n");
 		return -ENOMEM;
 	}
 	dmac->hdesc_max = PAGE_SIZE / sizeof(struct hdma_desc);
@@ -1084,26 +1086,24 @@ static void ingenic_dma_free_chan_resources(struct dma_chan *chan)
 static bool ingenic_dma_filter_fn(struct dma_chan *chan, void *param)
 {
 	struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
-	unsigned int private  = *(unsigned int *)param;
+	unsigned int private = *(unsigned int *)param;
 	int channel = -1;
 	int bus = 0;
 
 	bus = private & INGENIC_DMA_CTRL_BUS_MSK;
-	if (INGENIC_GET_CTRL_BUS(bus) != dmac->engine->dma_type) {
+	if (INGENIC_GET_CTRL_BUS(bus) != dmac->engine->dma_type)
 		return false;
-	}
 
 	if (private & INGENIC_DMA_TYPE_CH_EN) {
-		channel = (private & INGENIC_DMA_TYPE_CH_MSK) >> INGENIC_DMA_TYPE_CH_SFT;
-		if (dmac->id == channel) {
+		channel = (private & INGENIC_DMA_TYPE_CH_MSK) >>
+			  INGENIC_DMA_TYPE_CH_SFT;
+		if (dmac->id == channel)
 			return true;
-		}
 		return false;
 	}
 
-	if (dmac->engine->chan_reserved & BIT(dmac->id)) {
+	if (dmac->engine->chan_reserved & BIT(dmac->id))
 		return false;
-	}
 
 	dmac->slave_id = private & INGENIC_DMA_TYPE_REQ_MSK;
 	return true;
@@ -1118,9 +1118,8 @@ static int ingenic_dma_chan_init(struct ingenic_dma_engine *dma, int id)
 	struct ingenic_dma_chan *dmac = NULL;
 
 	dmac = devm_kzalloc(dma->dev, sizeof(*dmac), GFP_KERNEL);
-	if (!dmac) {
+	if (!dmac)
 		return -ENOMEM;
-	}
 	dmac->id = id;
 	dmac->iomem = dma->iomem + dmac->id * DMACH_OFF;
 	dmac->engine = dma;
@@ -1148,48 +1147,41 @@ static int __init ingenic_dma_probe(struct platform_device *pdev)
 
 	/* check of first. if of failed, use platform */
 	dma = ingenic_dma_parse_dt(pdev);
-	if (IS_ERR(dma)) {
+	if (IS_ERR(dma))
 		return PTR_ERR(dma);
-	}
 
 	iores = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	dma->iomem = devm_ioremap_resource(&pdev->dev, iores);
-	if (IS_ERR(dma->iomem)) {
+	if (IS_ERR(dma->iomem))
 		return PTR_ERR(dma->iomem);
-	}
 
 	/* PDMA interrupt*/
 	dma->irq_pdma = platform_get_irq_byname(pdev, "pdma");
-	if (dma->irq_pdma < 0) {
+	if (dma->irq_pdma < 0)
 		return dma->irq_pdma;
-	}
-	ret = devm_request_irq(&pdev->dev, dma->irq_pdma, pdma_int_handler,
-	                       0, "pdma", dma);
-	if (ret) {
+	ret = devm_request_irq(&pdev->dev, dma->irq_pdma, pdma_int_handler, 0,
+			       "pdma", dma);
+	if (ret)
 		return ret;
-	}
 
 	/* PDMA mcu interrupt*/
 	dma->irq_pdmam = platform_get_irq_byname(pdev, "pdmam");
 	if (dma->irq_pdmam >= 0) {
-		ret = devm_request_irq(&pdev->dev, dma->irq_pdmam, pdmam_int_handler,
-		                       0, "pdmam", dma);
-		if (ret) {
+		ret = devm_request_irq(&pdev->dev, dma->irq_pdmam,
+				       pdmam_int_handler, 0, "pdmam", dma);
+		if (ret)
 			return ret;
-		}
 	}
 
 	/* PDMA descriptor interrupt */
 	if (HWATTR_DESC_INTER_SUP(dma->hwattr)) {
 		dma->irq_pdmad = platform_get_irq_byname(pdev, "pdmad");
-		if (dma->irq_pdmad < 0) {
+		if (dma->irq_pdmad < 0)
 			return dma->irq_pdmad;
-		}
-		ret = devm_request_irq(&pdev->dev, dma->irq_pdmad, pdmad_int_handler,
-		                       0, "pdmad", dma);
-		if (ret) {
+		ret = devm_request_irq(&pdev->dev, dma->irq_pdmad,
+				       pdmad_int_handler, 0, "pdmad", dma);
+		if (ret)
 			return ret;
-		}
 		irq_set_irq_wake(dma->irq_pdmad, 1);
 	}
 
@@ -1197,9 +1189,8 @@ static int __init ingenic_dma_probe(struct platform_device *pdev)
 	INIT_LIST_HEAD(&dma->dma_device.channels);
 	for (i = 0; i < dma->nr_chs; i++) {
 		/*reserved one channel for intc interrupt*/
-		if (dma->intc_ch == i) {
+		if (dma->intc_ch == i)
 			continue;
-		}
 		ingenic_dma_chan_init(dma, i);
 	}
 	dma_cap_set(DMA_MEMCPY, dma->dma_device.cap_mask);
@@ -1207,8 +1198,10 @@ static int __init ingenic_dma_probe(struct platform_device *pdev)
 	dma_cap_set(DMA_CYCLIC, dma->dma_device.cap_mask);
 
 	dma->dma_device.dev = &pdev->dev;
-	dma->dma_device.device_alloc_chan_resources = ingenic_dma_alloc_chan_resources;
-	dma->dma_device.device_free_chan_resources = ingenic_dma_free_chan_resources;
+	dma->dma_device.device_alloc_chan_resources =
+		ingenic_dma_alloc_chan_resources;
+	dma->dma_device.device_free_chan_resources =
+		ingenic_dma_free_chan_resources;
 	dma->dma_device.device_tx_status = ingenic_dma_tx_status;
 	dma->dma_device.device_prep_slave_sg = ingenic_dma_prep_slave_sg;
 	dma->dma_device.device_prep_dma_cyclic = ingenic_dma_prep_dma_cyclic;
@@ -1217,21 +1210,21 @@ static int __init ingenic_dma_probe(struct platform_device *pdev)
 	dma->dma_device.device_terminate_all = ingenic_dma_terminate_all;
 	dma->dma_device.device_issue_pending = ingenic_dma_issue_pending;
 	dma->dma_device.copy_align = DMAENGINE_ALIGN_4_BYTES;
-	dma->dma_device.src_addr_widths = BIT(DMA_SLAVE_BUSWIDTH_1_BYTE) | BIT(DMA_SLAVE_BUSWIDTH_2_BYTES)
-	                                  | BIT(DMA_SLAVE_BUSWIDTH_4_BYTES);
+	dma->dma_device.src_addr_widths = BIT(DMA_SLAVE_BUSWIDTH_1_BYTE) |
+					  BIT(DMA_SLAVE_BUSWIDTH_2_BYTES) |
+					  BIT(DMA_SLAVE_BUSWIDTH_4_BYTES);
 	dma->dma_device.dst_addr_widths = dma->dma_device.src_addr_widths;
-	dma->dma_device.directions = BIT(DMA_DEV_TO_MEM) | BIT(DMA_MEM_TO_DEV) | BIT(DMA_MEM_TO_MEM);
+	dma->dma_device.directions = BIT(DMA_DEV_TO_MEM) | BIT(DMA_MEM_TO_DEV) |
+				     BIT(DMA_MEM_TO_MEM);
 	dma->dma_device.residue_granularity = DMA_RESIDUE_GRANULARITY_BURST;
 	dma->dma_device.dev->dma_parms = &dma->dma_parms;
-	dma_set_max_seg_size(dma->dma_device.dev, DTC_TC_MSK);  /*At least*/
-	if (dma->dma_type == AHB_MCU_PDMA) {
+	dma_set_max_seg_size(dma->dma_device.dev, DTC_TC_MSK); /*At least*/
+	if (dma->dma_type == AHB_MCU_PDMA)
 		dma->gate_clk = devm_clk_get(&pdev->dev, "gate_pdma1");
-	} else {
+	else
 		dma->gate_clk = devm_clk_get(&pdev->dev, "gate_pdma");
-	}
-	if (IS_ERR(dma->gate_clk)) {
+	if (IS_ERR(dma->gate_clk))
 		return PTR_ERR(dma->gate_clk);
-	}
 
 	ret = dma_async_device_register(&dma->dma_device);
 	if (ret) {
@@ -1241,8 +1234,8 @@ static int __init ingenic_dma_probe(struct platform_device *pdev)
 	}
 
 	of_ingenic_dma_info.dma_cap = dma->dma_device.cap_mask;
-	ret = of_dma_controller_register(pdev->dev.of_node,
-	                                 of_dma_simple_xlate, &of_ingenic_dma_info);
+	ret = of_dma_controller_register(pdev->dev.of_node, of_dma_simple_xlate,
+					 &of_ingenic_dma_info);
 	if (ret) {
 		dev_err(&pdev->dev, "unable to register dma to device tree\n");
 		dma_async_device_unregister(&dma->dma_device);
@@ -1254,15 +1247,13 @@ static int __init ingenic_dma_probe(struct platform_device *pdev)
 	/*enable pdma controller*/
 	clk_prepare_enable(dma->gate_clk);
 
-	if (dma->chan_programed) {
+	if (dma->chan_programed)
 		writel(dma->chan_programed, dma->iomem + DMACP);
-	}
-	if (dma->intc_ch >= 0) {
-		reg_dmac |= DMAC_INTCE | ((dma->intc_ch << DMAC_INTCC_SFT) & DMAC_INTCC_MSK);
-	}
-	if (dma->special_ch) {
+	if (dma->intc_ch >= 0)
+		reg_dmac |= DMAC_INTCE |
+			    ((dma->intc_ch << DMAC_INTCC_SFT) & DMAC_INTCC_MSK);
+	if (dma->special_ch)
 		reg_dmac |= DMAC_CH01;
-	}
 	writel(reg_dmac, dma->iomem + DMAC);
 	dev_info(dma->dev, "INGENIC SoC DMA initialized\n");
 	return 0;
@@ -1273,7 +1264,8 @@ static int ingenic_dma_suspend(struct platform_device *pdev, pm_message_t state)
 	struct ingenic_dma_engine *ingenic_dma = platform_get_drvdata(pdev);
 	struct dma_chan *chan;
 
-	list_for_each_entry(chan, &ingenic_dma->dma_device.channels, device_node) {
+	list_for_each_entry(chan, &ingenic_dma->dma_device.channels,
+			    device_node) {
 		struct ingenic_dma_chan *dmac = to_ingenic_dma_chan(chan);
 		struct ingenic_dma_sdesc *sdesc = dmac->sdesc;
 
@@ -1302,22 +1294,33 @@ static int ingenic_dma_suspend(struct platform_device *pdev, pm_message_t state)
 static int ingenic_dma_resume(struct platform_device *pdev)
 {
 	struct ingenic_dma_engine *ingenic_dma = platform_get_drvdata(pdev);
+
 	clk_prepare_enable(ingenic_dma->gate_clk);
 	return 0;
 }
 
 static const struct of_device_id ingenic_dma_dt_match[] = {
-	{ .compatible = "ingenic,m200-pdma", .data = (void *)(HWATTR_SPECIAL_CH01 | HWATTR_INTC_IRQ)},
-	{ .compatible = "ingenic,x1000-pdma", .data = (void *)HWATTR_DESC_INTER},
-	{ .compatible = "ingenic,x1021-pdma", .data = (void *)HWATTR_DESC_INTER},
-	{ .compatible = "ingenic,x1520-pdma", .data = (void *)HWATTR_DESC_INTER},
-	{ .compatible = "ingenic,x1630-pdma", .data = (void *)HWATTR_DESC_INTER},
-	{ .compatible = "ingenic,x2000-pdma", .data = (void *)HWATTR_DESC_INTER},
-	{ .compatible = "ingenic,x2500-pdma", .data = (void *)HWATTR_INTC_IRQ},
-	{ .compatible = "ingenic,m300-pdma", .data = (void *)HWATTR_DESC_INTER},
-	{ .compatible = "ingenic,x1600-pdma", .data = (void *)HWATTR_DESC_INTER},
-	{ .compatible = "ingenic,x2600-pdma", .data = (void *)HWATTR_DESC_INTER},
-	{ .compatible = "ingenic,ad100-pdma", .data = (void *)HWATTR_DESC_INTER},
+	{ .compatible = "ingenic,m200-pdma",
+	  .data = (void *)(HWATTR_SPECIAL_CH01 | HWATTR_INTC_IRQ) },
+	{ .compatible = "ingenic,x1000-pdma",
+	  .data = (void *)HWATTR_DESC_INTER },
+	{ .compatible = "ingenic,x1021-pdma",
+	  .data = (void *)HWATTR_DESC_INTER },
+	{ .compatible = "ingenic,x1520-pdma",
+	  .data = (void *)HWATTR_DESC_INTER },
+	{ .compatible = "ingenic,x1630-pdma",
+	  .data = (void *)HWATTR_DESC_INTER },
+	{ .compatible = "ingenic,x2000-pdma",
+	  .data = (void *)HWATTR_DESC_INTER },
+	{ .compatible = "ingenic,x2500-pdma", .data = (void *)HWATTR_INTC_IRQ },
+	{ .compatible = "ingenic,m300-pdma",
+	  .data = (void *)HWATTR_DESC_INTER },
+	{ .compatible = "ingenic,x1600-pdma",
+	  .data = (void *)HWATTR_DESC_INTER },
+	{ .compatible = "ingenic,x2600-pdma",
+	  .data = (void *)HWATTR_DESC_INTER },
+	{ .compatible = "ingenic,ad100-pdma",
+	  .data = (void *)HWATTR_DESC_INTER },
 	{},
 };
 MODULE_DEVICE_TABLE(of, ingenic_dma_dt_match);

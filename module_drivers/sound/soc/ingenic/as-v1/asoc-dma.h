@@ -68,6 +68,14 @@ struct ingenic_pcm_playback_hooks {
 
 void ingenic_pcm_set_playback_hooks(const struct ingenic_pcm_playback_hooks *hooks);
 
+struct device;
+struct snd_dmaengine_pcm_config;
+struct ingenic_dma_pcm;
+
+int ingenic_dma_pcm_register(struct device *dev, const struct snd_dmaengine_pcm_config *config,
+			     struct ingenic_dma_pcm *ingenic_pcm);
+void ingenic_dma_pcm_unregister(struct ingenic_dma_pcm *ingenic_pcm);
+
 static inline bool ingenic_pcm_stopping(struct ingenic_pcm_runtime_data *prtd)
 {
 	return atomic_read(&prtd->wait_stopdma) || atomic_read(&prtd->quiet);

@@ -35,18 +35,18 @@
 #include "sfc_flash.h"
 #include "ingenic_sfc_common.h"
 
-#define is_nor_type(a)          ((a[0]==0x55) && (a[1]==0xaa) && (a[2]==0x55) && (a[3]==0xaa))
-#define is_nand_type(a)         ((a[0]==0x55) && (a[1]==0xaa) && (a[2]==0x55) && (a[3]==0x00))
+#define is_nor_type(a) \
+	((a[0] == 0x55) && (a[1] == 0xaa) && (a[2] == 0x55) && (a[3] == 0xaa))
+#define is_nand_type(a) \
+	((a[0] == 0x55) && (a[1] == 0xaa) && (a[2] == 0x55) && (a[3] == 0x00))
 
 unsigned int flash_type = -1;
 static int __init flash_type_get(char *str)
 {
-	if (!strcmp(str, "nand")) {
+	if (!strcmp(str, "nand"))
 		flash_type = NAND;
-	}
-	if (!strcmp(str, "nor")) {
+	if (!strcmp(str, "nor"))
 		flash_type = NOR;
-	}
 	return 0;
 }
 early_param("flashtype", flash_type_get);
@@ -61,9 +61,8 @@ static int __init ingenic_sfc_probe(struct platform_device *pdev)
 	struct sfc_data *data = NULL;
 
 	flash = kzalloc(sizeof(struct sfc_flash), GFP_KERNEL);
-	if (IS_ERR_OR_NULL(flash)) {
+	if (IS_ERR_OR_NULL(flash))
 		return -ENOMEM;
-	}
 
 	platform_set_drvdata(pdev, flash);
 	flash->dev = &pdev->dev;
@@ -76,12 +75,15 @@ static int __init ingenic_sfc_probe(struct platform_device *pdev)
 
 	data = (struct sfc_data *)of_match->data;
 
-	ret = of_property_read_u32(pdev->dev.of_node, "ingenic,sfc-init-frequency", (unsigned int *)&flash->sfc_init_frequency);
-	if (ret < 0) {
+	ret = of_property_read_u32(pdev->dev.of_node,
+				   "ingenic,sfc-init-frequency",
+				   (unsigned int *)&flash->sfc_init_frequency);
+	if (ret < 0)
 		dev_err(flash->dev, "Cannot get sfc init frequency\n");
-	}
 
-	ret = of_property_read_u32(pdev->dev.of_node, "ingenic,sfc-max-frequency", (unsigned int *)&flash->sfc_max_frequency);
+	ret = of_property_read_u32(pdev->dev.of_node,
+				   "ingenic,sfc-max-frequency",
+				   (unsigned int *)&flash->sfc_max_frequency);
 	if (ret < 0) {
 		dev_err(flash->dev, "Cannot get sfc max frequency\n");
 		kfree(flash);
@@ -99,17 +101,19 @@ static int __init ingenic_sfc_probe(struct platform_device *pdev)
 
 	mutex_init(&flash->lock);
 
-	if (flash_type == -1) {                     /*flash type is not declared in bootargs */
+	if (flash_type == -1) { /*flash type is not declared in bootargs */
 		flash_type = data->flash_type_auto_detect(pdev);
 	}
 
 	switch (flash_type) {
-#if (defined(CONFIG_MTD_INGENIC_SFC_NANDFLASH) || defined(CONFIG_MTD_INGENIC_SFC_BOTH_NAND_NOR))
+#if (defined(CONFIG_MTD_INGENIC_SFC_NANDFLASH) || \
+	defined(CONFIG_MTD_INGENIC_SFC_BOTH_NAND_NOR))
 	case NAND:
 		ret = ingenic_sfc_nand_probe(flash);
 		break;
 #endif
-#if (defined(CONFIG_MTD_INGENIC_SFC_NORFLASH) || defined(CONFIG_MTD_INGENIC_SFC_BOTH_NAND_NOR))
+#if (defined(CONFIG_MTD_INGENIC_SFC_NORFLASH) || \
+	defined(CONFIG_MTD_INGENIC_SFC_BOTH_NAND_NOR))
 	case NOR:
 		ret = ingenic_sfc_nor_probe(flash);
 		break;
@@ -142,7 +146,9 @@ static int __exit ingenic_sfc_remove(struct platform_device *pdev)
 	free_sfc_desc(sfc);
 
 	if (flash_type == NAND) {
-		dma_free_coherent(flash->dev, flash->mtd.writesize, flash->sfc->tmp_buffer, flash->sfc->tbuff_pyaddr);
+		dma_free_coherent(flash->dev, flash->mtd.writesize,
+				  flash->sfc->tmp_buffer,
+				  flash->sfc->tbuff_pyaddr);
 #ifdef CONFIG_INGENIC_SFCNAND_FMW
 		sysfs_remove_group(&pdev->dev.kobj, flash->attr_group);
 #endif
@@ -180,6 +186,7 @@ static int ingenic_sfc_resume(struct platform_device *pdev)
 
 #if defined(CONFIG_SOC_M300) || defined(CONFIG_SOC_X2000)
 	int fastboot_flag = 0;
+
 	fastboot_flag = pm_get_sleep_level();
 	/* 1.To resume from fast boot level sleep, SFC controller initialization is required*/
 	if (fastboot_flag == FASTBOOT) {
@@ -200,12 +207,13 @@ static int ingenic_sfc_resume(struct platform_device *pdev)
 	/* 3.Memory power ON */
 	/*(*(volatile unsigned int *)0xb00000f8) &= ~(1 << 26);*/
 
-	flash->create_cdt_table(flash->sfc, flash->flash_info, DEFAULT_CDT | UPDATE_CDT);
+	flash->create_cdt_table(flash->sfc, flash->flash_info,
+				DEFAULT_CDT | UPDATE_CDT);
 
 	return 0;
 }
 
-void ingenic_sfc_shutdown(struct platform_device *pdev)
+static void ingenic_sfc_shutdown(struct platform_device *pdev)
 {
 	struct sfc_flash *flash = platform_get_drvdata(pdev);
 	struct sfc *sfc = flash->sfc;
@@ -213,41 +221,38 @@ void ingenic_sfc_shutdown(struct platform_device *pdev)
 	disable_irq(sfc->irq);
 	clk_disable_unprepare(sfc->clk_gate);
 	clk_disable_unprepare(sfc->clk);
-	return ;
 }
 
-int flash_type_auto_detect_from_tcsm(struct platform_device *pdev)
+static int flash_type_auto_detect_from_tcsm(struct platform_device *pdev)
 {
 	volatile unsigned char *t;
 	int ret;
 
 	t = (volatile unsigned char *)(0xb2401005);
 
-	if (is_nand_type(t)) {
+	if (is_nand_type(t))
 		ret = NAND;
-	} else if (is_nor_type(t)) {
+	else if (is_nor_type(t))
 		ret = NOR;
-	} else {
+	else
 		ret = -EINVAL;
-	}
 
 	return ret;
 }
 
-int flash_type_auto_detect_from_ddr(struct platform_device *pdev)
+static int flash_type_auto_detect_from_ddr(struct platform_device *pdev)
 {
 	volatile unsigned char *t;
 	int ret;
 
 	t = (volatile unsigned char *)(0x80001005);
 
-	if (is_nand_type(t)) {
+	if (is_nand_type(t))
 		ret = NAND;
-	} else if (is_nor_type(t)) {
+	else if (is_nor_type(t))
 		ret = NOR;
-	} else {
+	else
 		ret = -EINVAL;
-	}
 
 	return ret;
 }

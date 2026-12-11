@@ -39,7 +39,7 @@
 #include <linux/spinlock.h>
 #include <linux/timer.h>
 
-int ingenic_adc_aux_read_mv(unsigned int channel);
+#include <mfd/ingenic-adc-aux.h>
 
 struct hiby_adc_key {
 	u32 code;

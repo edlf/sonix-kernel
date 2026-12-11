@@ -18,9 +18,9 @@
  * MIPS32/MIPS64 L2 cache handling
  */
 static unsigned long scache_size __read_mostly;
-static void (* r4k_blast_scache)(void);
+static void (*r4k_blast_scache)(void);
 
-void __weak platform_early_l2_init(void)
+static void platform_early_l2_init(void)
 {
 }
 
@@ -69,7 +69,7 @@ static void mips_sc_inv(unsigned long addr, unsigned long size)
 
 	if (size >= scache_size) {
 		r4k_blast_scache();
-	}else {
+	} else {
 		cache_op(Hit_Writeback_Inv_SD, addr & almask);
 		cache_op(Hit_Writeback_Inv_SD, (addr + size - 1) & almask);
 		blast_inv_scache_range(addr, addr + size);
@@ -95,9 +95,9 @@ static inline int __init mips_sc_probe(void)
 	c->scache.flags |= MIPS_CACHE_NOT_PRESENT;
 
 	/* Ignore anything but MIPSxx processors */
-	if (!(c->isa_level & (MIPS_CPU_ISA_M32R1 | MIPS_CPU_ISA_M32R2 |
-			MIPS_CPU_ISA_M32R6 | MIPS_CPU_ISA_M64R1 |
-			MIPS_CPU_ISA_M64R2 | MIPS_CPU_ISA_M64R6)))
+	if (!(c->isa_level &
+	      (MIPS_CPU_ISA_M32R1 | MIPS_CPU_ISA_M32R2 | MIPS_CPU_ISA_M32R6 |
+	       MIPS_CPU_ISA_M64R1 | MIPS_CPU_ISA_M64R2 | MIPS_CPU_ISA_M64R6)))
 		return 0;
 
 	/*
@@ -112,9 +112,9 @@ static inline int __init mips_sc_probe(void)
 		return 0;
 
 	config2 = read_c0_config2();
-	
+
 	tmp = (config2 >> 4) & 0x0f;
-	if (0 < tmp && tmp <= 7)
+	if (tmp > 0 && tmp <= 7)
 		c->scache.linesz = 2 << tmp;
 	else
 		return 0;
@@ -142,10 +142,10 @@ static inline int __init mips_sc_probe(void)
 	return 1;
 }
 
-static char *way_string[] = { NULL, "direct mapped", "2-way",
-	"3-way", "4-way", "5-way", "6-way", "7-way", "8-way",
-	"9-way", "10-way", "11-way", "12-way",
-	"13-way", "14-way", "15-way", "16-way",
+static char *way_string[] = {
+	NULL, "direct mapped", "2-way", "3-way", "4-way", "5-way", "6-way",
+	"7-way", "8-way", "9-way", "10-way", "11-way", "12-way", "13-way",
+	"14-way", "15-way", "16-way",
 };
 
 int ingenic_sc_init(void)

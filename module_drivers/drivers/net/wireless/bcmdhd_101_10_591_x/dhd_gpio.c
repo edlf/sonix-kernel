@@ -33,7 +33,7 @@ bcmdhd_wlan {
 
 #ifdef CUSTOMER_HW_INGENIC
 #define MANUALLY_INSERT 2
-extern int ingenic_bcmdhd_wlan_power_onoff(int flag);
+#include <ingenic-mmc.h>
 static int poweron_num = 0;
 #endif
 

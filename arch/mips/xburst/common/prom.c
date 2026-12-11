@@ -16,10 +16,11 @@
 #include <linux/of_fdt.h>
 #include <asm/fw/fw.h>
 #include <asm/io.h>
+#include <asm/prom.h>
 #include <linux/kernel.h>
 #ifdef CONFIG_XBURST_MXUV2
-	#include <asm/current.h>
-	#include <linux/sched.h>
+#include <asm/current.h>
+#include <linux/sched.h>
 #endif
 
 extern struct plat_smp_ops ingenic_soc_smp_ops;
@@ -56,6 +57,7 @@ void __init *get_fdt_addr(void)
 {
 	return _fw_fdt_addr;
 }
+
 #ifdef CONFIG_XBURST_MXUV2
 noinline struct xburst_cop2_state *get_current_cp2(void)
 {

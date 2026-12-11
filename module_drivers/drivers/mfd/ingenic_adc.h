@@ -319,4 +319,6 @@ struct ingenic_adc {
 int adc_write_reg(struct device *dev,uint8_t addr_offset,uint32_t mask,uint32_t val);
 uint32_t adc_read_reg(struct device *dev,uint8_t addr_offset);
 
+#include <mfd/ingenic-adc-aux.h>
+
 #endif /*ingenic_adc.h*/

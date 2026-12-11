@@ -30,6 +30,7 @@
 #include <linux/version.h>
 #include "asoc-dmic.h"
 #include "asoc-aic.h"
+#include "asoc-dma.h"
 
 static int ingenic_dmic_debug = 0;
 module_param(ingenic_dmic_debug, int, 0644);
@@ -417,8 +418,6 @@ static struct snd_soc_component_driver soc_codec_dev_dmic_component = {
 	.num_controls = ARRAY_SIZE(dmic_codec_controls),
 };
 
-extern int ingenic_dma_pcm_register(struct device *dev,  const struct snd_dmaengine_pcm_config *config, struct ingenic_dma_pcm *ingenic_pcm);
-extern void ingenic_dma_pcm_unregister(struct ingenic_dma_pcm *ingenic_pcm);
 static int ingenic_dmic_platfrom_probe(struct platform_device *pdev)
 {
 	struct ingenic_dmic *ingenic_dmic;

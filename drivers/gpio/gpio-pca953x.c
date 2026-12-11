@@ -616,6 +616,7 @@ static bool pca953x_dir_inverted(struct pca953x_chip *chip)
 	       (chip->driver_data & PCA_DIR_INVERTED);
 }
 
+#ifdef CONFIG_GPIO_PCA953X_IRQ
 /* The input lines, as a bitmap. */
 static int pca953x_read_inputs(struct pca953x_chip *chip, unsigned long *inputs)
 {
@@ -625,6 +626,7 @@ static int pca953x_read_inputs(struct pca953x_chip *chip, unsigned long *inputs)
 		bitmap_complement(inputs, inputs, chip->gpio_chip.ngpio);
 	return ret;
 }
+#endif
 
 static int pca953x_gpio_direction_input_unlocked(struct gpio_chip *gc,
 						 unsigned int off)

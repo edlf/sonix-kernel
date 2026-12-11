@@ -13,7 +13,6 @@
 extern struct dsi_device *jzdsi_init(struct jzdsi_data *pdata);
 extern struct dsi_device *jz_lvds_init(struct jzdsi_data *pdata, int panel_type);
 extern void jzdsi_remove(struct dsi_device *dsi);
-extern void dump_dsi_reg(struct dsi_device *dsi);
 extern int jz_mipi_dsi_set_client(struct dsi_device *dsi, int power);
 
 #define DPU_COMP_MAX_FRAMEDESC 3

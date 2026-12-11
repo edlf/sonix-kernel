@@ -54,6 +54,7 @@ asmlinkage void do_watch(struct pt_regs *regs);
 asmlinkage void do_mcheck(struct pt_regs *regs);
 asmlinkage void do_mt(struct pt_regs *regs);
 asmlinkage void do_dsp(struct pt_regs *regs);
+asmlinkage void do_mfpe(struct pt_regs *regs);
 asmlinkage void do_reserved(struct pt_regs *regs);
 asmlinkage void do_ftlb(void);
 asmlinkage void do_gsexc(struct pt_regs *regs, u32 diag1);

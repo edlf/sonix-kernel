@@ -188,5 +188,6 @@ static struct seg_info seg_info_array[] = {
 };
 
 void jz_efuse_id_read(int is_chip_id, uint8_t *buf);
+int jz_efuse_read(struct seg_info *info, uint8_t *buf);
 
 #endif

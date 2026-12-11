@@ -870,11 +870,12 @@ static int simulate_fp(struct pt_regs *regs, unsigned int opcode,
 
 	return 0;
 }
-//MACH_XBURST
-asmlinkage void do_mfpe(struct pt_regs * regs)     
+
+/* MACH_XBURST */
+asmlinkage void do_mfpe(struct pt_regs *regs)
 {
-        die_if_kernel("Kernel bug detected", regs);
-        force_sig(SIGILL);
+	die_if_kernel("Kernel bug detected", regs);
+	force_sig(SIGILL);
 }
 
 /*
@@ -1166,22 +1167,31 @@ asmlinkage void do_ri(struct pt_regs *regs)
 	unsigned int opcode = 0;
 	int status = -1;
 
-        /* If Config1.CU2 is not set, the exc_code = 10 of cause reg */
-        if (cpu_has_mxuv3 && (1 == smp_processor_id())) {
-                printk("%s(%d):reschedule to cpu0 to smp_processor_id()=%d, read_c0_status()=0x%x, task_cpu(current)=%d, KSTK_STATUS(current)=0x%lx, current->tgid=%d, current->pid=%d\n", __func__, __LINE__, smp_processor_id(), read_c0_status(), task_cpu(current), KSTK_STATUS(current), current->tgid, current->pid);
-                //resched_cpu(0);
-        	//smp_send_reschedule(0);
+	/* If Config1.CU2 is not set, the exc_code = 10 of cause reg */
+	if (cpu_has_mxuv3 && smp_processor_id() == 1) {
+		printk("%s(%d):reschedule to cpu0 to smp_processor_id()=%d, read_c0_status()=0x%x, task_cpu(current)=%d, KSTK_STATUS(current)=0x%lx, current->tgid=%d, current->pid=%d\n",
+		       __func__, __LINE__, smp_processor_id(), read_c0_status(),
+		       task_cpu(current), KSTK_STATUS(current), current->tgid,
+		       current->pid);
+		/* resched_cpu(0); */
+		/* smp_send_reschedule(0); */
 #ifdef CONFIG_SMP
-			arch_smp_send_reschedule(0);
+		arch_smp_send_reschedule(0);
 #endif
-                if (0 == smp_processor_id()) {
-                        printk("%s(%d):open cu2 field to cpu0 to smp_processor_id()=%d, read_c0_status()=0x%x, task_cpu(current)=%d, KSTK_STATUS(current)=0x%lx, current->tgid=%d, current->pid=%d\n", __func__, __LINE__, smp_processor_id(), read_c0_status(), task_cpu(current), KSTK_STATUS(current), current->tgid, current->pid);
-                        set_c0_status(ST0_CU2);
-                        KSTK_STATUS(current) |= ST0_CU2;
-                }
-                printk("%s(%d):no cu2 coprocessor to smp_processor_id()=%d, read_c0_status()=0x%x, task_cpu(current)=%d, KSTK_STATUS(current)=0x%lx, current->tgid=%d, current->pid=%d\n", __func__, __LINE__, smp_processor_id(), read_c0_status(), task_cpu(current), KSTK_STATUS(current), current->tgid, current->pid);
-                return;
-        }
+		if (smp_processor_id() == 0) {
+			printk("%s(%d):open cu2 field to cpu0 to smp_processor_id()=%d, read_c0_status()=0x%x, task_cpu(current)=%d, KSTK_STATUS(current)=0x%lx, current->tgid=%d, current->pid=%d\n",
+			       __func__, __LINE__, smp_processor_id(), read_c0_status(),
+			       task_cpu(current), KSTK_STATUS(current), current->tgid,
+			       current->pid);
+			set_c0_status(ST0_CU2);
+			KSTK_STATUS(current) |= ST0_CU2;
+		}
+		printk("%s(%d):no cu2 coprocessor to smp_processor_id()=%d, read_c0_status()=0x%x, task_cpu(current)=%d, KSTK_STATUS(current)=0x%lx, current->tgid=%d, current->pid=%d\n",
+		       __func__, __LINE__, smp_processor_id(), read_c0_status(),
+		       task_cpu(current), KSTK_STATUS(current), current->tgid,
+		       current->pid);
+		return;
+	}
 
 	/*
 	 * Avoid any kernel code. Just emulate the R2 instruction
@@ -1523,32 +1533,40 @@ asmlinkage void do_cpu(struct pt_regs *regs)
 #endif /* CONFIG_MIPS_FP_SUPPORT */
 
 	case 2:
-	        /* Processing of MXA instructions needs setting MSA enable. */
-
-		if(cpu_has_msa) {
+		/* Processing of MXA instructions needs setting MSA enable. */
+		if (cpu_has_msa) {
 			int err = 0;
+
 			err = enable_restore_fp_context(1);
 			if (err)
 				force_sig(SIGILL);
 
 			break;
 		}
-                /* To Xburst2 T40, If Status.CU2 is not set and Config1.CU2 is set, the exc_code is 10 and CE field is 2 to Cause Reg
-                 * So here only need to open the Status.CU2 field */
-                if (cpu_has_mxuv3 && (0 == smp_processor_id())) {
-                        set_c0_status(ST0_CU2);
-                        KSTK_STATUS(current) |= ST0_CU2;
-			printk("%s(%d):open cu2 field to cpu0 to smp_processor_id()=%d, read_c0_status()=0x%x, task_cpu(current)=%d, KSTK_STATUS(current)=0x%lx, current->tgid=%d, current->pid=%d\n", __func__, __LINE__, smp_processor_id(), read_c0_status(), task_cpu(current), KSTK_STATUS(current), current->tgid, current->pid);
-
+		/*
+		 * To Xburst2 T40, If Status.CU2 is not set and Config1.CU2 is
+		 * set, the exc_code is 10 and CE field is 2 to Cause Reg
+		 * So here only need to open the Status.CU2 field
+		 */
+		if (cpu_has_mxuv3 && smp_processor_id() == 0) {
+			set_c0_status(ST0_CU2);
+			KSTK_STATUS(current) |= ST0_CU2;
+			printk("%s(%d):open cu2 field to cpu0 to smp_processor_id()=%d, read_c0_status()=0x%x, task_cpu(current)=%d, KSTK_STATUS(current)=0x%lx, current->tgid=%d, current->pid=%d\n",
+			       __func__, __LINE__, smp_processor_id(), read_c0_status(),
+			       task_cpu(current), KSTK_STATUS(current), current->tgid,
+			       current->pid);
 			break;
-
-                } else if (cpu_has_mxuv3 && (1 == smp_processor_id())) {
-                        printk("%s(%d):no cu2 coprocessor to smp_processor_id()=%d, read_c0_status()=0x%x, task_cpu(current)=%d, KSTK_STATUS(current)=0x%lx, current->tgid=%d, current->pid=%d\n", __func__, __LINE__, smp_processor_id(), read_c0_status(), task_cpu(current), KSTK_STATUS(current), current->tgid, current->pid);
-                        force_sig(SIGILL);
+		}
+		if (cpu_has_mxuv3 && smp_processor_id() == 1) {
+			printk("%s(%d):no cu2 coprocessor to smp_processor_id()=%d, read_c0_status()=0x%x, task_cpu(current)=%d, KSTK_STATUS(current)=0x%lx, current->tgid=%d, current->pid=%d\n",
+			       __func__, __LINE__, smp_processor_id(), read_c0_status(),
+			       task_cpu(current), KSTK_STATUS(current), current->tgid,
+			       current->pid);
+			force_sig(SIGILL);
 			break;
-                }
+		}
 
-		/*others case, call chain.*/
+		/* others case, call chain. */
 		raw_notifier_call_chain(&cu2_chain, CU2_EXCEPTION, regs);
 		break;
 	}
@@ -2225,9 +2243,8 @@ static void configure_status(void)
 	if (cpu_has_dsp)
 		status_set |= ST0_MX;
 
-        if (cpu_has_mxuv3 && (KSTK_STATUS(current) & ST0_CU2)) {
-               status_set |= ST0_CU2;
-       }
+	if (cpu_has_mxuv3 && (KSTK_STATUS(current) & ST0_CU2))
+		status_set |= ST0_CU2;
 
 	change_c0_status(ST0_CU|ST0_MX|ST0_RE|ST0_FR|ST0_BEV|ST0_TS|ST0_KX|ST0_SX|ST0_UX,
 			 status_set);

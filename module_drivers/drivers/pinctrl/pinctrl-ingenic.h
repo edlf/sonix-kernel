@@ -446,4 +446,9 @@ static inline void ingenic_gpio_shadow_writel(struct ingenic_gpio_chip *chip)
 	writel(chip->idx, pctl->io_base + PSHADOW_OFF(pctl->group_regs_offset) + PZGIDLD);
 #endif
 }
+#include <ingenic-pinctrl.h>
+
+int mcu_gpio_register(unsigned int ggpio, unsigned int reg);
+void mcu_gpio_unregister(unsigned int ggpio);
+
 #endif /*__PINCTRL_INGENIC_H__*/

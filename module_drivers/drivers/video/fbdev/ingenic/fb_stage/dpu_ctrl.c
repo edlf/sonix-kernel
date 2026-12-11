@@ -24,18 +24,17 @@
 #include <linux/of_address.h>
 #include <linux/atomic.h>
 #ifdef CONFIG_MMU_NOTIFIER
-	#include <libdmmu.h>
+#include <libdmmu.h>
 #endif
 #include "dpu_reg.h"
 #include "dpu_ctrl.h"
 #include "sysfs.h"
 #ifdef CONFIG_SOC_X2600
-	#include "x2600_rotate.h"
-	#include "../jz_mipi_dsi/jz_mipi_dsi_phy.h"
+#include "x2600_rotate.h"
+#include "../jz_mipi_dsi/jz_mipi_dsi_phy.h"
 #endif
 DEFINE_MUTEX(rot_dpu_mutex);
 
-extern irqreturn_t dsi_irq_handler(int irq, void *data);
 static void ingenic_dsi_worker(struct work_struct *work);
 #ifdef CONFIG_SOC_X2600
 struct x2600_lvds_pclk_param {
@@ -44,126 +43,172 @@ struct x2600_lvds_pclk_param {
 };
 
 struct x2600_lvds_pclk_param pclk_epll_tab[] = {
-
-	{30000000, 420000000},
-	{31000000, 434000000},
-	{31500000, 441000000},
-	{32000000, 448000000},
-	{33000000, 462000000},
-	{34000000, 476000000},
-	{34500000, 483000000},
-	{35000000, 490000000},
-	{36000000, 504000000},
-	{37000000, 518000000},
-	{37500000, 525000000},
-	{38000000, 532000000},
-	{39000000, 546000000},
-	{40500000, 567000000},
-	{42000000, 588000000},
-	{43500000, 609000000},
-	{45000000, 630000000},
-	{46500000, 651000000},
-	{48000000, 672000000},
-	{48000000, 672000000},
-	{49500000, 693000000},
-	{50000000, 700000000},
-	{51000000, 714000000},
-	{52000000, 728000000},
-	{54000000, 756000000},
-	{56000000, 784000000},
-	{57000000, 798000000},
-	{58000000, 812000000},
-	{60000000, 840000000},
-	{62000000, 868000000},
-	{63000000, 882000000},
-	{64000000, 896000000},
-	{66000000, 924000000},
-	{68000000, 952000000},
-	{69000000, 966000000},
-	{70000000, 980000000},
-	{72000000, 1008000000},
-	{74000000, 1036000000},
-	{75000000, 1050000000},
-	{76000000, 1064000000},
-	{78000000, 1092000000},
-	{80000000, 1120000000},
-	{81000000, 1134000000},
-	{82000000, 1148000000},
-	{84000000, 1176000000},
-	{86000000, 1204000000},
-	{87000000, 1218000000},
-	{88000000, 1232000000},
-	{90000000, 1260000000},
+	{ 30000000, 420000000 },
+	{ 31000000, 434000000 },
+	{ 31500000, 441000000 },
+	{ 32000000, 448000000 },
+	{ 33000000, 462000000 },
+	{ 34000000, 476000000 },
+	{ 34500000, 483000000 },
+	{ 35000000, 490000000 },
+	{ 36000000, 504000000 },
+	{ 37000000, 518000000 },
+	{ 37500000, 525000000 },
+	{ 38000000, 532000000 },
+	{ 39000000, 546000000 },
+	{ 40500000, 567000000 },
+	{ 42000000, 588000000 },
+	{ 43500000, 609000000 },
+	{ 45000000, 630000000 },
+	{ 46500000, 651000000 },
+	{ 48000000, 672000000 },
+	{ 48000000, 672000000 },
+	{ 49500000, 693000000 },
+	{ 50000000, 700000000 },
+	{ 51000000, 714000000 },
+	{ 52000000, 728000000 },
+	{ 54000000, 756000000 },
+	{ 56000000, 784000000 },
+	{ 57000000, 798000000 },
+	{ 58000000, 812000000 },
+	{ 60000000, 840000000 },
+	{ 62000000, 868000000 },
+	{ 63000000, 882000000 },
+	{ 64000000, 896000000 },
+	{ 66000000, 924000000 },
+	{ 68000000, 952000000 },
+	{ 69000000, 966000000 },
+	{ 70000000, 980000000 },
+	{ 72000000, 1008000000 },
+	{ 74000000, 1036000000 },
+	{ 75000000, 1050000000 },
+	{ 76000000, 1064000000 },
+	{ 78000000, 1092000000 },
+	{ 80000000, 1120000000 },
+	{ 81000000, 1134000000 },
+	{ 82000000, 1148000000 },
+	{ 84000000, 1176000000 },
+	{ 86000000, 1204000000 },
+	{ 87000000, 1218000000 },
+	{ 88000000, 1232000000 },
+	{ 90000000, 1260000000 },
 };
 #endif
 #ifdef CONFIG_FB_INGENIC_DUMP
 static void dump_dc_reg(struct dpu_ctrl *dctrl)
 {
 	printk("-----------------dc_reg------------------\n");
-	printk("DC_FRM_CFG_ADDR(0x%04x):    0x%08lx\n", DC_FRM_CFG_ADDR, reg_read(dctrl, DC_FRM_CFG_ADDR));
-	printk("DC_FRM_CFG_CTRL(0x%04x):    0x%08lx\n", DC_FRM_CFG_CTRL, reg_read(dctrl, DC_FRM_CFG_CTRL));
-	printk("DC_RDMA_CHAIN_ADDR(0x%04x):    0x%08lx\n", DC_RDMA_CHAIN_ADDR, reg_read(dctrl, DC_RDMA_CHAIN_ADDR));
-	printk("DC_RDMA_CHAIN_CTRL(0x%04x):    0x%08lx\n", DC_RDMA_CHAIN_CTRL, reg_read(dctrl, DC_RDMA_CHAIN_CTRL));
-	printk("DC_CTRL(0x%04x):            0x%08lx\n", DC_CTRL, reg_read(dctrl, DC_CTRL));
-	printk("DC_CSC_MULT_YRV(0x%04x):    0x%08lx\n", DC_CSC_MULT_YRV, reg_read(dctrl, DC_CSC_MULT_YRV));
-	printk("DC_CSC_MULT_GUGV(0x%04x):   0x%08lx\n", DC_CSC_MULT_GUGV, reg_read(dctrl, DC_CSC_MULT_GUGV));
-	printk("DC_CSC_MULT_BU(0x%04x):     0x%08lx\n", DC_CSC_MULT_BU, reg_read(dctrl, DC_CSC_MULT_BU));
-	printk("DC_CSC_SUB_YUV(0x%04x):     0x%08lx\n", DC_CSC_SUB_YUV, reg_read(dctrl, DC_CSC_SUB_YUV));
-	printk("DC_ST(0x%04x):              0x%08lx\n", DC_ST, reg_read(dctrl, DC_ST));
-	printk("DC_INTC(0x%04x):            0x%08lx\n", DC_INTC, reg_read(dctrl, DC_INTC));
-	printk("DC_INT_FLAG(0x%04x):	   0x%08lx\n", DC_INT_FLAG, reg_read(dctrl, DC_INT_FLAG));
-	printk("DC_COM_CONFIG(0x%04x):      0x%08lx\n", DC_COM_CONFIG, reg_read(dctrl, DC_COM_CONFIG));
-	printk("DC_TLB_GLBC(0x%04x):        0x%08lx\n", DC_TLB_GLBC, reg_read(dctrl, DC_TLB_GLBC));
-	printk("DC_TLB_TLBA(0x%04x):        0x%08lx\n", DC_TLB_TLBA, reg_read(dctrl, DC_TLB_TLBA));
-	printk("DC_TLB_TLBC(0x%04x):        0x%08lx\n", DC_TLB_TLBC, reg_read(dctrl, DC_TLB_TLBC));
-	printk("DC_TLB0_VPN(0x%04x):        0x%08lx\n", DC_TLB0_VPN, reg_read(dctrl, DC_TLB0_VPN));
-	printk("DC_TLB1_VPN(0x%04x):        0x%08lx\n", DC_TLB1_VPN, reg_read(dctrl, DC_TLB1_VPN));
-	printk("DC_TLB2_VPN(0x%04x):        0x%08lx\n", DC_TLB2_VPN, reg_read(dctrl, DC_TLB2_VPN));
-	printk("DC_TLB3_VPN(0x%04x):        0x%08lx\n", DC_TLB3_VPN, reg_read(dctrl, DC_TLB3_VPN));
-	printk("DC_TLB_TLBV(0x%04x):        0x%08lx\n", DC_TLB_TLBV, reg_read(dctrl, DC_TLB_TLBV));
-	printk("DC_TLB_STAT(0x%04x):        0x%08lx\n", DC_TLB_STAT, reg_read(dctrl, DC_TLB_STAT));
-	printk("DC_PCFG_RD_CTRL(0x%04x):    0x%08lx\n", DC_PCFG_RD_CTRL, reg_read(dctrl, DC_PCFG_RD_CTRL));
-	printk("DC_PCFG_WR_CTRL(0x%04x):    0x%08lx\n", DC_PCFG_WR_CTRL, reg_read(dctrl, DC_PCFG_WR_CTRL));
-	printk("DC_OFIFO_PCFG(0x%04x):	   0x%08lx\n", DC_OFIFO_PCFG, reg_read(dctrl, DC_OFIFO_PCFG));
-	printk("DC_WDMA_PCFG(0x%04x):	   0x%08lx\n", DC_WDMA_PCFG, reg_read(dctrl, DC_WDMA_PCFG));
-	printk("DC_CMPW_PCFG_CTRL(0x%04x): 0x%08lx\n", DC_CMPW_PCFG_CTRL, reg_read(dctrl, DC_CMPW_PCFG_CTRL));
-	printk("DC_CMPW_PCFG0(0x%04x):	   0x%08lx\n", DC_CMPW_PCFG0, reg_read(dctrl, DC_CMPW_PCFG0));
-	printk("DC_CMPW_PCFG1(0x%04x):	   0x%08lx\n", DC_CMPW_PCFG1, reg_read(dctrl, DC_CMPW_PCFG1));
-	printk("DC_CMPW_PCFG2(0x%04x):	   0x%08lx\n", DC_CMPW_PCFG2, reg_read(dctrl, DC_CMPW_PCFG2));
-	printk("DC_PCFG_RD_CTRL(0x%04x):    0x%08lx\n", DC_PCFG_RD_CTRL, reg_read(dctrl, DC_PCFG_RD_CTRL));
-	printk("DC_OFIFO_PCFG(0x%04x):	   0x%08lx\n", DC_OFIFO_PCFG, reg_read(dctrl, DC_OFIFO_PCFG));
-	printk("DC_DISP_COM(0x%04x):        0x%08lx\n", DC_DISP_COM, reg_read(dctrl, DC_DISP_COM));
+	printk("DC_FRM_CFG_ADDR(0x%04x):    0x%08lx\n", DC_FRM_CFG_ADDR,
+	       reg_read(dctrl, DC_FRM_CFG_ADDR));
+	printk("DC_FRM_CFG_CTRL(0x%04x):    0x%08lx\n", DC_FRM_CFG_CTRL,
+	       reg_read(dctrl, DC_FRM_CFG_CTRL));
+	printk("DC_RDMA_CHAIN_ADDR(0x%04x):    0x%08lx\n", DC_RDMA_CHAIN_ADDR,
+	       reg_read(dctrl, DC_RDMA_CHAIN_ADDR));
+	printk("DC_RDMA_CHAIN_CTRL(0x%04x):    0x%08lx\n", DC_RDMA_CHAIN_CTRL,
+	       reg_read(dctrl, DC_RDMA_CHAIN_CTRL));
+	printk("DC_CTRL(0x%04x):            0x%08lx\n", DC_CTRL,
+	       reg_read(dctrl, DC_CTRL));
+	printk("DC_CSC_MULT_YRV(0x%04x):    0x%08lx\n", DC_CSC_MULT_YRV,
+	       reg_read(dctrl, DC_CSC_MULT_YRV));
+	printk("DC_CSC_MULT_GUGV(0x%04x):   0x%08lx\n", DC_CSC_MULT_GUGV,
+	       reg_read(dctrl, DC_CSC_MULT_GUGV));
+	printk("DC_CSC_MULT_BU(0x%04x):     0x%08lx\n", DC_CSC_MULT_BU,
+	       reg_read(dctrl, DC_CSC_MULT_BU));
+	printk("DC_CSC_SUB_YUV(0x%04x):     0x%08lx\n", DC_CSC_SUB_YUV,
+	       reg_read(dctrl, DC_CSC_SUB_YUV));
+	printk("DC_ST(0x%04x):              0x%08lx\n", DC_ST,
+	       reg_read(dctrl, DC_ST));
+	printk("DC_INTC(0x%04x):            0x%08lx\n", DC_INTC,
+	       reg_read(dctrl, DC_INTC));
+	printk("DC_INT_FLAG(0x%04x):	   0x%08lx\n", DC_INT_FLAG,
+	       reg_read(dctrl, DC_INT_FLAG));
+	printk("DC_COM_CONFIG(0x%04x):      0x%08lx\n", DC_COM_CONFIG,
+	       reg_read(dctrl, DC_COM_CONFIG));
+	printk("DC_TLB_GLBC(0x%04x):        0x%08lx\n", DC_TLB_GLBC,
+	       reg_read(dctrl, DC_TLB_GLBC));
+	printk("DC_TLB_TLBA(0x%04x):        0x%08lx\n", DC_TLB_TLBA,
+	       reg_read(dctrl, DC_TLB_TLBA));
+	printk("DC_TLB_TLBC(0x%04x):        0x%08lx\n", DC_TLB_TLBC,
+	       reg_read(dctrl, DC_TLB_TLBC));
+	printk("DC_TLB0_VPN(0x%04x):        0x%08lx\n", DC_TLB0_VPN,
+	       reg_read(dctrl, DC_TLB0_VPN));
+	printk("DC_TLB1_VPN(0x%04x):        0x%08lx\n", DC_TLB1_VPN,
+	       reg_read(dctrl, DC_TLB1_VPN));
+	printk("DC_TLB2_VPN(0x%04x):        0x%08lx\n", DC_TLB2_VPN,
+	       reg_read(dctrl, DC_TLB2_VPN));
+	printk("DC_TLB3_VPN(0x%04x):        0x%08lx\n", DC_TLB3_VPN,
+	       reg_read(dctrl, DC_TLB3_VPN));
+	printk("DC_TLB_TLBV(0x%04x):        0x%08lx\n", DC_TLB_TLBV,
+	       reg_read(dctrl, DC_TLB_TLBV));
+	printk("DC_TLB_STAT(0x%04x):        0x%08lx\n", DC_TLB_STAT,
+	       reg_read(dctrl, DC_TLB_STAT));
+	printk("DC_PCFG_RD_CTRL(0x%04x):    0x%08lx\n", DC_PCFG_RD_CTRL,
+	       reg_read(dctrl, DC_PCFG_RD_CTRL));
+	printk("DC_PCFG_WR_CTRL(0x%04x):    0x%08lx\n", DC_PCFG_WR_CTRL,
+	       reg_read(dctrl, DC_PCFG_WR_CTRL));
+	printk("DC_OFIFO_PCFG(0x%04x):	   0x%08lx\n", DC_OFIFO_PCFG,
+	       reg_read(dctrl, DC_OFIFO_PCFG));
+	printk("DC_WDMA_PCFG(0x%04x):	   0x%08lx\n", DC_WDMA_PCFG,
+	       reg_read(dctrl, DC_WDMA_PCFG));
+	printk("DC_CMPW_PCFG_CTRL(0x%04x): 0x%08lx\n", DC_CMPW_PCFG_CTRL,
+	       reg_read(dctrl, DC_CMPW_PCFG_CTRL));
+	printk("DC_CMPW_PCFG0(0x%04x):	   0x%08lx\n", DC_CMPW_PCFG0,
+	       reg_read(dctrl, DC_CMPW_PCFG0));
+	printk("DC_CMPW_PCFG1(0x%04x):	   0x%08lx\n", DC_CMPW_PCFG1,
+	       reg_read(dctrl, DC_CMPW_PCFG1));
+	printk("DC_CMPW_PCFG2(0x%04x):	   0x%08lx\n", DC_CMPW_PCFG2,
+	       reg_read(dctrl, DC_CMPW_PCFG2));
+	printk("DC_PCFG_RD_CTRL(0x%04x):    0x%08lx\n", DC_PCFG_RD_CTRL,
+	       reg_read(dctrl, DC_PCFG_RD_CTRL));
+	printk("DC_OFIFO_PCFG(0x%04x):	   0x%08lx\n", DC_OFIFO_PCFG,
+	       reg_read(dctrl, DC_OFIFO_PCFG));
+	printk("DC_DISP_COM(0x%04x):        0x%08lx\n", DC_DISP_COM,
+	       reg_read(dctrl, DC_DISP_COM));
 	printk("-----------------dc_reg------------------\n");
 }
 
 static void dump_tft_reg(struct dpu_ctrl *dctrl)
 {
 	printk("----------------tft_reg------------------\n");
-	printk("TFT_TIMING_HSYNC(0x%04x):   0x%08lx\n", DC_TFT_HSYNC, reg_read(dctrl, DC_TFT_HSYNC));
-	printk("TFT_TIMING_VSYNC(0x%04x):   0x%08lx\n", DC_TFT_VSYNC, reg_read(dctrl, DC_TFT_VSYNC));
-	printk("TFT_TIMING_HDE(0x%04x):     0x%08lx\n", DC_TFT_HDE, reg_read(dctrl, DC_TFT_HDE));
-	printk("TFT_TIMING_VDE(0x%04x):     0x%08lx\n", DC_TFT_VDE, reg_read(dctrl, DC_TFT_VDE));
-	printk("TFT_TRAN_CFG(0x%04x):       0x%08lx\n", DC_TFT_CFG, reg_read(dctrl, DC_TFT_CFG));
-	printk("TFT_ST(0x%04x):             0x%08lx\n", DC_TFT_ST, reg_read(dctrl, DC_TFT_ST));
+	printk("TFT_TIMING_HSYNC(0x%04x):   0x%08lx\n", DC_TFT_HSYNC,
+	       reg_read(dctrl, DC_TFT_HSYNC));
+	printk("TFT_TIMING_VSYNC(0x%04x):   0x%08lx\n", DC_TFT_VSYNC,
+	       reg_read(dctrl, DC_TFT_VSYNC));
+	printk("TFT_TIMING_HDE(0x%04x):     0x%08lx\n", DC_TFT_HDE,
+	       reg_read(dctrl, DC_TFT_HDE));
+	printk("TFT_TIMING_VDE(0x%04x):     0x%08lx\n", DC_TFT_VDE,
+	       reg_read(dctrl, DC_TFT_VDE));
+	printk("TFT_TRAN_CFG(0x%04x):       0x%08lx\n", DC_TFT_CFG,
+	       reg_read(dctrl, DC_TFT_CFG));
+	printk("TFT_ST(0x%04x):             0x%08lx\n", DC_TFT_ST,
+	       reg_read(dctrl, DC_TFT_ST));
 	printk("----------------tft_reg------------------\n");
 }
 
 static void dump_slcd_reg(struct dpu_ctrl *dctrl)
 {
 	printk("---------------slcd_reg------------------\n");
-	printk("SLCD_CFG(0x%04x):           0x%08lx\n", DC_SLCD_CFG, reg_read(dctrl, DC_SLCD_CFG));
-	printk("SLCD_WR_DUTY(0x%04x):       0x%08lx\n", DC_SLCD_WR_DUTY, reg_read(dctrl, DC_SLCD_WR_DUTY));
-	printk("SLCD_TIMING(0x%04x):        0x%08lx\n", DC_SLCD_TIMING, reg_read(dctrl, DC_SLCD_TIMING));
-	printk("SLCD_FRM_SIZE(0x%04x):      0x%08lx\n", DC_SLCD_FRM_SIZE, reg_read(dctrl, DC_SLCD_FRM_SIZE));
-	printk("SLCD_SLOW_TIME(0x%04x):     0x%08lx\n", DC_SLCD_SLOW_TIME, reg_read(dctrl, DC_SLCD_SLOW_TIME));
-	printk("SLCD_REG_IF(0x%04x):	    0x%08lx\n", DC_SLCD_REG_IF, reg_read(dctrl, DC_SLCD_REG_IF));
-	printk("SLCD_ST(0x%04x):            0x%08lx\n", DC_SLCD_ST, reg_read(dctrl, DC_SLCD_ST));
+	printk("SLCD_CFG(0x%04x):           0x%08lx\n", DC_SLCD_CFG,
+	       reg_read(dctrl, DC_SLCD_CFG));
+	printk("SLCD_WR_DUTY(0x%04x):       0x%08lx\n", DC_SLCD_WR_DUTY,
+	       reg_read(dctrl, DC_SLCD_WR_DUTY));
+	printk("SLCD_TIMING(0x%04x):        0x%08lx\n", DC_SLCD_TIMING,
+	       reg_read(dctrl, DC_SLCD_TIMING));
+	printk("SLCD_FRM_SIZE(0x%04x):      0x%08lx\n", DC_SLCD_FRM_SIZE,
+	       reg_read(dctrl, DC_SLCD_FRM_SIZE));
+	printk("SLCD_SLOW_TIME(0x%04x):     0x%08lx\n", DC_SLCD_SLOW_TIME,
+	       reg_read(dctrl, DC_SLCD_SLOW_TIME));
+	printk("SLCD_REG_IF(0x%04x):	    0x%08lx\n", DC_SLCD_REG_IF,
+	       reg_read(dctrl, DC_SLCD_REG_IF));
+	printk("SLCD_ST(0x%04x):            0x%08lx\n", DC_SLCD_ST,
+	       reg_read(dctrl, DC_SLCD_ST));
 	printk("---------------slcd_reg------------------\n");
 }
 
 static void dump_frm_desc_reg(struct dpu_ctrl *dctrl)
 {
 	unsigned int ctrl;
+
 	ctrl = reg_read(dctrl, DC_CTRL);
 	ctrl |= DC_DES_CNT_RST;
 	reg_write(dctrl, DC_CTRL, ctrl);
@@ -186,6 +231,7 @@ static void dump_frm_desc_reg(struct dpu_ctrl *dctrl)
 static void dump_layer_desc_reg(struct dpu_ctrl *dctrl)
 {
 	unsigned int ctrl;
+
 	ctrl = reg_read(dctrl, DC_CTRL);
 	ctrl |= DC_DES_CNT_RST;
 	reg_write(dctrl, DC_CTRL, ctrl);
@@ -254,6 +300,7 @@ static void dump_layer_desc_reg(struct dpu_ctrl *dctrl)
 static void dump_rdma_desc_reg(struct dpu_ctrl *dctrl)
 {
 	unsigned int ctrl;
+
 	ctrl = reg_read(dctrl, DC_CTRL);
 	ctrl |= (1 << 2);
 	reg_write(dctrl, DC_CTRL, ctrl);
@@ -286,14 +333,17 @@ void dump_rdma_desc(struct dpu_ctrl *dctrl)
 
 	sreadesc = dctrl->sreadesc;
 	for (i = 0; i < rdma_info->nframes; i++) {
-
-		dev_info(dctrl->dev, "sreadesc[%d]->RdmaNextCfgAddr: 0x%x\n", i, sreadesc[i]->RdmaNextCfgAddr);
-		dev_info(dctrl->dev, "sreadesc[%d]->FrameBufferAddr: 0x%x\n", i, sreadesc[i]->FrameBufferAddr);
-		dev_info(dctrl->dev, "sreadesc[%d]->Stride	: %d\n", i, sreadesc[i]->Stride);
-		dev_info(dctrl->dev, "sreadesc[%d]->ChainCfg	: %x\n", i, sreadesc[i]->ChainCfg.d32);
-		dev_info(dctrl->dev, "sreadesc[%d]->InterruptControl: %x\n", i, sreadesc[i]->InterruptControl.d32);
+		dev_info(dctrl->dev, "sreadesc[%d]->RdmaNextCfgAddr: 0x%x\n", i,
+			 sreadesc[i]->RdmaNextCfgAddr);
+		dev_info(dctrl->dev, "sreadesc[%d]->FrameBufferAddr: 0x%x\n", i,
+			 sreadesc[i]->FrameBufferAddr);
+		dev_info(dctrl->dev, "sreadesc[%d]->Stride	: %d\n", i,
+			 sreadesc[i]->Stride);
+		dev_info(dctrl->dev, "sreadesc[%d]->ChainCfg	: %x\n", i,
+			 sreadesc[i]->ChainCfg.d32);
+		dev_info(dctrl->dev, "sreadesc[%d]->InterruptControl: %x\n", i,
+			 sreadesc[i]->InterruptControl.d32);
 	}
-
 }
 
 static void dump_frm_desc(struct ingenicfb_framedesc *framedesc, int index)
@@ -314,7 +364,8 @@ static void dump_frm_desc(struct ingenicfb_framedesc *framedesc, int index)
 	printk("-------User Frame Descriptor index[%d]-----\n", index);
 }
 
-static void dump_layer_desc(struct ingenicfb_layerdesc *layerdesc, int row, int col)
+static void dump_layer_desc(struct ingenicfb_layerdesc *layerdesc, int row,
+			    int col)
 {
 	printk("------User layer Descriptor index[%d][%d]------\n", row, col);
 	printk("LayerdescAddr:	    0x%x\n", (uint32_t)layerdesc);
@@ -360,32 +411,33 @@ void dump_lay_cfg(struct ingenicfb_lay_cfg *lay_cfg, int index)
 	printk("------User disp set index[%d]------\n", index);
 }
 
-__attribute__((__unused__)) static void dump_comp_info(struct comp_setup_info *comp_info)
+__attribute__((__unused__)) static void
+dump_comp_info(struct comp_setup_info *comp_info)
 {
 	struct ingenicfb_frm_cfg *frm_cfg = &comp_info->frm_cfg;
 	struct ingenicfb_lay_cfg *lay_cfg = frm_cfg->lay_cfg;
-	struct wback_cfg *wback_info    = &frm_cfg->wback_info;
+	struct wback_cfg *wback_info = &frm_cfg->wback_info;
 	int i;
 
 	printk("\n\n");
 	printk("width: %d, height: %d\n", frm_cfg->width, frm_cfg->height);
 
-	printk("wback_info: en:%d  dither_en:%d  fmt:%d  stride:%d  addr:%08x \n", wback_info->en, wback_info->dither_en, wback_info->fmt, wback_info->stride, wback_info->addr);
+	printk("wback_info: en:%d  dither_en:%d  fmt:%d  stride:%d  addr:%08x \n",
+	       wback_info->en, wback_info->dither_en, wback_info->fmt,
+	       wback_info->stride, wback_info->addr);
 
-	for (i = 0; i < DPU_SUPPORT_MAX_LAYERS; i++) {
-
+	for (i = 0; i < DPU_SUPPORT_MAX_LAYERS; i++)
 		dump_lay_cfg(&lay_cfg[i], i);
-	}
 	printk("\n\n");
 }
 
 void dump_comp_desc(struct dpu_ctrl *dctrl)
 {
 	int i, j;
+
 	for (i = 0; i < DPU_COMP_MAX_FRAMEDESC; i++) {
-		for (j = 0; j < DPU_SUPPORT_MAX_LAYERS; j++) {
+		for (j = 0; j < DPU_SUPPORT_MAX_LAYERS; j++)
 			dump_layer_desc(dctrl->layerdesc[i][j], i, j);
-		}
 		dump_frm_desc(dctrl->framedesc[i], i);
 	}
 }
@@ -394,33 +446,35 @@ void dump_comp_desc(struct dpu_ctrl *dctrl)
 static unsigned int _format_depth_in_bytes(unsigned int format)
 {
 	unsigned int bytes = 1;
+
 	switch (format) {
-		case LAYER_CFG_FORMAT_NV12:
-		case LAYER_CFG_FORMAT_NV21:
-		case LAYER_CFG_FORMAT_MONO8:
-			bytes = 1;
-			break;
+	case LAYER_CFG_FORMAT_NV12:
+	case LAYER_CFG_FORMAT_NV21:
+	case LAYER_CFG_FORMAT_MONO8:
+		bytes = 1;
+		break;
 
-		case LAYER_CFG_FORMAT_RGB555:
-		case LAYER_CFG_FORMAT_ARGB1555:
-		case LAYER_CFG_FORMAT_RGB565:
-		case LAYER_CFG_FORMAT_MONO16:
-		case LAYER_CFG_FORMAT_YUV422:
-			bytes = 2;
-			break;
+	case LAYER_CFG_FORMAT_RGB555:
+	case LAYER_CFG_FORMAT_ARGB1555:
+	case LAYER_CFG_FORMAT_RGB565:
+	case LAYER_CFG_FORMAT_MONO16:
+	case LAYER_CFG_FORMAT_YUV422:
+		bytes = 2;
+		break;
 
-		case LAYER_CFG_FORMAT_RGB888:
-		case LAYER_CFG_FORMAT_ARGB8888:
-			bytes = 4;
-			break;
-		default:
-			break;
+	case LAYER_CFG_FORMAT_RGB888:
+	case LAYER_CFG_FORMAT_ARGB8888:
+		bytes = 4;
+		break;
+	default:
+		break;
 	}
 
 	return bytes;
 }
 
-static unsigned int _stride_in_bytes(unsigned int stride_in_pixel, unsigned int format)
+static unsigned int _stride_in_bytes(unsigned int stride_in_pixel,
+				     unsigned int format)
 {
 	return stride_in_pixel * _format_depth_in_bytes(format);
 }
@@ -482,12 +536,12 @@ static irqreturn_t dpu_ctrl_irq_handler(int irq, void *data)
 	}
 	if (likely(irq_flag & DC_WDMA_END)) {
 		static int cnt = 0;
+
 		cnt++;
 #ifdef CONFIG_SOC_X2600
 		if (dctrl->rot_cfg.rot_angle != 0) {
-			if (dctrl->rot_cfg.rot_manual_auto == 0) {
+			if (dctrl->rot_cfg.rot_manual_auto == 0)
 				rot_manual_start(dctrl);
-			}
 			dctrl->rot_cfg.next_wbbuf += 1;
 			dctrl->rot_cfg.next_wbbuf %= CONFIG_ROT_INGENIC_BUFS;
 		}
@@ -497,7 +551,8 @@ static irqreturn_t dpu_ctrl_irq_handler(int irq, void *data)
 		dctrl->comp_stopped = 1;
 		reg_write(dctrl, DC_CLR_ST, DC_CLR_WDMA_END);
 		if (cnt < IRQ_P_N) {
-			dev_dbg(dctrl->dev, "DC_WDMA_END irq came here!!!!!!!!!!!!!!");
+			dev_dbg(dctrl->dev,
+				"DC_WDMA_END irq came here!!!!!!!!!!!!!!");
 		}
 
 		wake_up_interruptible(&dctrl->wq);
@@ -506,74 +561,87 @@ static irqreturn_t dpu_ctrl_irq_handler(int irq, void *data)
 	}
 	if (likely(irq_flag & DC_LAY3_END)) {
 		static int cnt = 0;
+
 		cnt++;
 		dbg_irqcnt_inc(dctrl->dbg_irqcnt, layer3_end);
 		reg_write(dctrl, DC_CLR_ST, DC_CLR_LAY3_END);
 		if (cnt < IRQ_P_N) {
-			dev_dbg(dctrl->dev, "DC_LAY3_END irq came here!!!!!!!!!!!!!!");
+			dev_dbg(dctrl->dev,
+				"DC_LAY3_END irq came here!!!!!!!!!!!!!!");
 		}
 		spin_unlock(&dctrl->irq_lock);
 		return IRQ_HANDLED;
 	}
 	if (likely(irq_flag & DC_LAY2_END)) {
 		static int cnt = 0;
+
 		cnt++;
 		dbg_irqcnt_inc(dctrl->dbg_irqcnt, layer2_end);
 		reg_write(dctrl, DC_CLR_ST, DC_CLR_LAY2_END);
 		if (cnt < IRQ_P_N) {
-			dev_dbg(dctrl->dev, "DC_LAY2_END irq came here!!!!!!!!!!!!!!");
+			dev_dbg(dctrl->dev,
+				"DC_LAY2_END irq came here!!!!!!!!!!!!!!");
 		}
 		spin_unlock(&dctrl->irq_lock);
 		return IRQ_HANDLED;
 	}
 	if (likely(irq_flag & DC_LAY1_END)) {
 		static int cnt = 0;
+
 		cnt++;
 		dbg_irqcnt_inc(dctrl->dbg_irqcnt, layer1_end);
 		reg_write(dctrl, DC_CLR_ST, DC_CLR_LAY1_END);
 		if (cnt < IRQ_P_N) {
-			dev_dbg(dctrl->dev, "DC_LAY1_END irq came here!!!!!!!!!!!!!!");
+			dev_dbg(dctrl->dev,
+				"DC_LAY1_END irq came here!!!!!!!!!!!!!!");
 		}
 		spin_unlock(&dctrl->irq_lock);
 		return IRQ_HANDLED;
 	}
 	if (likely(irq_flag & DC_LAY0_END)) {
 		static int cnt = 0;
+
 		cnt++;
 		dbg_irqcnt_inc(dctrl->dbg_irqcnt, layer0_end);
 		reg_write(dctrl, DC_CLR_ST, DC_CLR_LAY0_END);
 		if (cnt < IRQ_P_N) {
-			dev_dbg(dctrl->dev, "DC_LAY0_END irq came here!!!!!!!!!!!!!!");
+			dev_dbg(dctrl->dev,
+				"DC_LAY0_END irq came here!!!!!!!!!!!!!!");
 		}
 		spin_unlock(&dctrl->irq_lock);
 		return IRQ_HANDLED;
 	}
 	if (likely(irq_flag & DC_CMP_END)) {
 		static int cnt = 0;
+
 		cnt++;
 		dbg_irqcnt_inc(dctrl->dbg_irqcnt, clr_cmp_end);
 		reg_write(dctrl, DC_CLR_ST, DC_CLR_CMP_END);
 		if (cnt < IRQ_P_N) {
-			dev_dbg(dctrl->dev, "DC_CMP_END irq came here!!!!!!!!!!!!!!");
+			dev_dbg(dctrl->dev,
+				"DC_CMP_END irq came here!!!!!!!!!!!!!!");
 		}
 		spin_unlock(&dctrl->irq_lock);
 		return IRQ_HANDLED;
 	}
 	if (likely(irq_flag & DC_STOP_SRD_ACK)) {
 		static int cnt = 0;
+
 		cnt++;
 		dbg_irqcnt_inc(dctrl->dbg_irqcnt, stop_wrbk_ack);
 		reg_write(dctrl, DC_CLR_ST, DC_CLR_STOP_SRD_ACK);
 		dctrl->srd_stopped = 1;
 		wake_up_interruptible(&dctrl->wq);
 		if (cnt < IRQ_P_N) {
-			dev_dbg(dctrl->dev, "DC_STOP_SRD irq came here!!!!!!!!!!!!!!");
+			dev_dbg(dctrl->dev,
+				"DC_STOP_SRD irq came here!!!!!!!!!!!!!!");
 		}
 		spin_unlock(&dctrl->irq_lock);
 		return IRQ_HANDLED;
 	}
 	if (likely(irq_flag & DC_SRD_START)) {
 		static int cnt = 0;
+
 		cnt++;
 		dbg_irqcnt_inc(dctrl->dbg_irqcnt, srd_start);
 		reg_write(dctrl, DC_CLR_ST, DC_CLR_SRD_START);
@@ -587,45 +655,52 @@ static irqreturn_t dpu_ctrl_irq_handler(int irq, void *data)
 			 *  [rdma_last_frame] --     [current_refresh_frame]
 			 *      ^      |
 			 *      |----------|
-			 * */
+			 */
 			dctrl->sreadesc[dctrl->rdma_last_frame]->RdmaNextCfgAddr = dctrl->sreadesc_phys[dctrl->rdma_last_frame];
 			dctrl->rdma_last_frame = dctrl->rdma_changing_frame;
 		}
 #endif
 		dctrl->set_vsync_value(dctrl->vsync_data);
 		if (cnt < IRQ_P_N) {
-			dev_dbg(dctrl->dev, "DC_SRD_START irq came here!!!!!!!!!!!!!!");
+			dev_dbg(dctrl->dev,
+				"DC_SRD_START irq came here!!!!!!!!!!!!!!");
 		}
 		spin_unlock(&dctrl->irq_lock);
 		return IRQ_HANDLED;
 	}
 	if (likely(irq_flag & DC_SRD_END)) {
 		static int cnt = 0;
+
 		cnt++;
 		dbg_irqcnt_inc(dctrl->dbg_irqcnt, srd_end);
 		reg_write(dctrl, DC_CLR_ST, DC_CLR_SRD_END);
 		if (cnt < IRQ_P_N) {
-			dev_dbg(dctrl->dev, "DC_SRD_END irq came here!!!!!!!!!!!!!!");
+			dev_dbg(dctrl->dev,
+				"DC_SRD_END irq came here!!!!!!!!!!!!!!");
 		}
 		spin_unlock(&dctrl->irq_lock);
 		return IRQ_HANDLED;
 	}
 	if (likely(irq_flag & DC_CMP_W_SLOW)) {
 		static int cnt = 0;
+
 		cnt++;
 		dbg_irqcnt_inc(dctrl->dbg_irqcnt, cmp_w_slow);
 		reg_write(dctrl, DC_CLR_ST, DC_CLR_CMP_W_SLOW);
 		if (cnt < IRQ_P_N) {
-			dev_dbg(dctrl->dev, "DC_CMP_W_SLOW came here!!!!!!!!!!!!!! DC_ST = 0x%lx cnt = %d", reg_read(dctrl, DC_ST), cnt);
+			dev_dbg(dctrl->dev,
+				"DC_CMP_W_SLOW came here!!!!!!!!!!!!!! DC_ST = 0x%lx cnt = %d",
+				reg_read(dctrl, DC_ST), cnt);
 		}
-		if (cnt > 10) {
+		if (cnt > 10)
 			reg_write(dctrl, DC_CMPW_PCFG_CTRL, 0 << 10 | 30);
-		}
 		spin_unlock(&dctrl->irq_lock);
 		return IRQ_HANDLED;
 	}
 
-	dev_err(dctrl->dev, "DPU irq nothing do, please check!!! DC_ST = 0x%lx\n", reg_read(dctrl, DC_ST));
+	dev_err(dctrl->dev,
+		"DPU irq nothing do, please check!!! DC_ST = 0x%lx\n",
+		reg_read(dctrl, DC_ST));
 	spin_unlock(&dctrl->irq_lock);
 	return IRQ_HANDLED;
 }
@@ -655,17 +730,19 @@ static void dctrl_tlb_enable(struct dpu_ctrl *dctrl)
 	for (i = 0; i < DPU_SUPPORT_MAX_LAYERS; i++) {
 		if (lay_cfg[i].lay_en) {
 			if (lay_cfg[i].tlb_en != (glbc >> i & 0x1)) {
-				glbc = lay_cfg[i].tlb_en ?
-				       (glbc | (0x1 << i)) : (glbc & ~(0x1 << i));
+				glbc = lay_cfg[i].tlb_en ? (glbc | (0x1 << i)) :
+							   (glbc & ~(0x1 << i));
 			}
 		} else {
 			glbc &= ~(0x1 << i);
 		}
 	}
 	if (val != glbc) {
-		dctrl_tlb_invalidate_ch(dctrl, glbc);   /*invalidate tlb*/
-		if (val > glbc) {           /*When a TLB channel is disable, val is greater than glbc*/
-			dctrl->tlb_disable = true;  /*The TLB should be disable after the current descriptor execution completes*/
+		dctrl_tlb_invalidate_ch(dctrl, glbc); /*invalidate tlb*/
+		if (val >
+		    glbc) { /*When a TLB channel is disable, val is greater than glbc*/
+			dctrl->tlb_disable =
+				true; /*The TLB should be disable after the current descriptor execution completes*/
 			dctrl->tlb_disable_ch = glbc;
 		} else {
 			reg_write(dctrl, DC_TLB_GLBC, glbc);
@@ -685,7 +762,7 @@ static void dctrl_tlb_configure(struct dpu_ctrl *dctrl)
 	reg_write(dctrl, DC_TLB_TLBA, dctrl->tlba);
 #if 0
 	reg_write(dctrl, DC_TLB_TLBC, DC_CH0_INVLD | DC_CH1_INVLD |
-	          DC_CH2_INVLD | DC_CH3_INVLD);
+		  DC_CH2_INVLD | DC_CH3_INVLD);
 #endif
 	/*mutex_unlock(dctrl->lock);*/
 }
@@ -693,41 +770,53 @@ static void dctrl_tlb_configure(struct dpu_ctrl *dctrl)
 static void dctrl_tlb_disable(struct dpu_ctrl *dctrl)
 {
 	/*Invalid and disable for all layers.*/
-	reg_write(dctrl, DC_TLB_TLBC, DC_CH0_INVLD | DC_CH1_INVLD |
-	          DC_CH2_INVLD | DC_CH3_INVLD);
+	reg_write(dctrl, DC_TLB_TLBC,
+		  DC_CH0_INVLD | DC_CH1_INVLD | DC_CH2_INVLD | DC_CH3_INVLD);
 	reg_write(dctrl, DC_TLB_GLBC, 0);
 }
 #endif
 static void csc_mode_set(struct dpu_ctrl *dctrl, csc_mode_t mode)
 {
 	switch (mode) {
-		case CSC_MODE_0:
-			reg_write(dctrl, DC_CSC_MULT_YRV, DC_CSC_MULT_Y_MD0 | DC_CSC_MULT_RV_MD0);
-			reg_write(dctrl, DC_CSC_MULT_GUGV, DC_CSC_MULT_GU_MD0 | DC_CSC_MULT_GV_MD0);
-			reg_write(dctrl, DC_CSC_MULT_BU, DC_CSC_MULT_BU_MD0);
-			reg_write(dctrl, DC_CSC_SUB_YUV, DC_CSC_SUB_Y_MD0 | DC_CSC_SUB_UV_MD0);
-			break;
-		case CSC_MODE_1:
-			reg_write(dctrl, DC_CSC_MULT_YRV, DC_CSC_MULT_Y_MD1 | DC_CSC_MULT_RV_MD1);
-			reg_write(dctrl, DC_CSC_MULT_GUGV, DC_CSC_MULT_GU_MD1 | DC_CSC_MULT_GV_MD1);
-			reg_write(dctrl, DC_CSC_MULT_BU, DC_CSC_MULT_BU_MD1);
-			reg_write(dctrl, DC_CSC_SUB_YUV, DC_CSC_SUB_Y_MD1 | DC_CSC_SUB_UV_MD1);
-			break;
-		case CSC_MODE_2:
-			reg_write(dctrl, DC_CSC_MULT_YRV, DC_CSC_MULT_Y_MD2 | DC_CSC_MULT_RV_MD2);
-			reg_write(dctrl, DC_CSC_MULT_GUGV, DC_CSC_MULT_GU_MD2 | DC_CSC_MULT_GV_MD2);
-			reg_write(dctrl, DC_CSC_MULT_BU, DC_CSC_MULT_BU_MD2);
-			reg_write(dctrl, DC_CSC_SUB_YUV, DC_CSC_SUB_Y_MD2 | DC_CSC_SUB_UV_MD2);
-			break;
-		case CSC_MODE_3:
-			reg_write(dctrl, DC_CSC_MULT_YRV, DC_CSC_MULT_Y_MD3 | DC_CSC_MULT_RV_MD3);
-			reg_write(dctrl, DC_CSC_MULT_GUGV, DC_CSC_MULT_GU_MD3 | DC_CSC_MULT_GV_MD3);
-			reg_write(dctrl, DC_CSC_MULT_BU, DC_CSC_MULT_BU_MD3);
-			reg_write(dctrl, DC_CSC_SUB_YUV, DC_CSC_SUB_Y_MD3 | DC_CSC_SUB_UV_MD3);
-			break;
-		default:
-			dev_err(dctrl->dev, "Set csc mode err!\n");
-			break;
+	case CSC_MODE_0:
+		reg_write(dctrl, DC_CSC_MULT_YRV,
+			  DC_CSC_MULT_Y_MD0 | DC_CSC_MULT_RV_MD0);
+		reg_write(dctrl, DC_CSC_MULT_GUGV,
+			  DC_CSC_MULT_GU_MD0 | DC_CSC_MULT_GV_MD0);
+		reg_write(dctrl, DC_CSC_MULT_BU, DC_CSC_MULT_BU_MD0);
+		reg_write(dctrl, DC_CSC_SUB_YUV,
+			  DC_CSC_SUB_Y_MD0 | DC_CSC_SUB_UV_MD0);
+		break;
+	case CSC_MODE_1:
+		reg_write(dctrl, DC_CSC_MULT_YRV,
+			  DC_CSC_MULT_Y_MD1 | DC_CSC_MULT_RV_MD1);
+		reg_write(dctrl, DC_CSC_MULT_GUGV,
+			  DC_CSC_MULT_GU_MD1 | DC_CSC_MULT_GV_MD1);
+		reg_write(dctrl, DC_CSC_MULT_BU, DC_CSC_MULT_BU_MD1);
+		reg_write(dctrl, DC_CSC_SUB_YUV,
+			  DC_CSC_SUB_Y_MD1 | DC_CSC_SUB_UV_MD1);
+		break;
+	case CSC_MODE_2:
+		reg_write(dctrl, DC_CSC_MULT_YRV,
+			  DC_CSC_MULT_Y_MD2 | DC_CSC_MULT_RV_MD2);
+		reg_write(dctrl, DC_CSC_MULT_GUGV,
+			  DC_CSC_MULT_GU_MD2 | DC_CSC_MULT_GV_MD2);
+		reg_write(dctrl, DC_CSC_MULT_BU, DC_CSC_MULT_BU_MD2);
+		reg_write(dctrl, DC_CSC_SUB_YUV,
+			  DC_CSC_SUB_Y_MD2 | DC_CSC_SUB_UV_MD2);
+		break;
+	case CSC_MODE_3:
+		reg_write(dctrl, DC_CSC_MULT_YRV,
+			  DC_CSC_MULT_Y_MD3 | DC_CSC_MULT_RV_MD3);
+		reg_write(dctrl, DC_CSC_MULT_GUGV,
+			  DC_CSC_MULT_GU_MD3 | DC_CSC_MULT_GV_MD3);
+		reg_write(dctrl, DC_CSC_MULT_BU, DC_CSC_MULT_BU_MD3);
+		reg_write(dctrl, DC_CSC_SUB_YUV,
+			  DC_CSC_SUB_Y_MD3 | DC_CSC_SUB_UV_MD3);
+		break;
+	default:
+		dev_err(dctrl->dev, "Set csc mode err!\n");
+		break;
 	}
 }
 
@@ -736,16 +825,15 @@ static void slcd_send_mcu_command(struct dpu_ctrl *dctrl, unsigned long cmd)
 	int count = 10000;
 	uint32_t slcd_cfg;
 
-	while ((reg_read(dctrl, DC_SLCD_ST) & DC_SLCD_ST_BUSY) && count--) {
+	while ((reg_read(dctrl, DC_SLCD_ST) & DC_SLCD_ST_BUSY) && count--)
 		udelay(10);
-	}
-	if (count < 0) {
+	if (count < 0)
 		dev_err(dctrl->dev, "SLCDC wait busy state wrong");
-	}
 
 	slcd_cfg = reg_read(dctrl, DC_SLCD_CFG);
 	reg_write(dctrl, DC_SLCD_CFG, (slcd_cfg & ~DC_FMT_EN));
-	reg_write(dctrl, DC_SLCD_REG_IF, DC_SLCD_REG_IF_FLAG_CMD | (cmd & ~DC_SLCD_REG_IF_FLAG_MASK));
+	reg_write(dctrl, DC_SLCD_REG_IF,
+		  DC_SLCD_REG_IF_FLAG_CMD | (cmd & ~DC_SLCD_REG_IF_FLAG_MASK));
 }
 
 static void slcd_send_mcu_data(struct dpu_ctrl *dctrl, unsigned long data)
@@ -753,16 +841,16 @@ static void slcd_send_mcu_data(struct dpu_ctrl *dctrl, unsigned long data)
 	int count = 10000;
 	uint32_t slcd_cfg;
 
-	while ((reg_read(dctrl, DC_SLCD_ST) & DC_SLCD_ST_BUSY) && count--) {
+	while ((reg_read(dctrl, DC_SLCD_ST) & DC_SLCD_ST_BUSY) && count--)
 		udelay(10);
-	}
-	if (count < 0) {
+	if (count < 0)
 		dev_err(dctrl->dev, "SLCDC wait busy state wrong");
-	}
 
 	slcd_cfg = reg_read(dctrl, DC_SLCD_CFG);
 	reg_write(dctrl, DC_SLCD_CFG, (slcd_cfg | DC_FMT_EN));
-	reg_write(dctrl, DC_SLCD_REG_IF, DC_SLCD_REG_IF_FLAG_DATA | (data & ~DC_SLCD_REG_IF_FLAG_MASK));
+	reg_write(dctrl, DC_SLCD_REG_IF,
+		  DC_SLCD_REG_IF_FLAG_DATA |
+			  (data & ~DC_SLCD_REG_IF_FLAG_MASK));
 }
 
 static void slcd_send_mcu_prm(struct dpu_ctrl *dctrl, unsigned long data)
@@ -770,39 +858,38 @@ static void slcd_send_mcu_prm(struct dpu_ctrl *dctrl, unsigned long data)
 	int count = 10000;
 	uint32_t slcd_cfg;
 
-	while ((reg_read(dctrl, DC_SLCD_ST) & DC_SLCD_ST_BUSY) && count--) {
+	while ((reg_read(dctrl, DC_SLCD_ST) & DC_SLCD_ST_BUSY) && count--)
 		udelay(10);
-	}
-	if (count < 0) {
+	if (count < 0)
 		dev_err(dctrl->dev, "SLCDC wait busy state wrong");
-	}
 
 	slcd_cfg = reg_read(dctrl, DC_SLCD_CFG);
 	reg_write(dctrl, DC_SLCD_CFG, (slcd_cfg & ~DC_FMT_EN));
-	reg_write(dctrl, DC_SLCD_REG_IF, DC_SLCD_REG_IF_FLAG_PRM | (data & ~DC_SLCD_REG_IF_FLAG_MASK));
+	reg_write(dctrl, DC_SLCD_REG_IF,
+		  DC_SLCD_REG_IF_FLAG_PRM | (data & ~DC_SLCD_REG_IF_FLAG_MASK));
 }
 
 __attribute__((__unused__)) static void wait_slcd_busy(struct dpu_ctrl *dctrl)
 {
 	int count = 100000;
-	while ((reg_read(dctrl, DC_SLCD_ST) & DC_SLCD_ST_BUSY)
-	       && count--) {
+
+	while ((reg_read(dctrl, DC_SLCD_ST) & DC_SLCD_ST_BUSY) && count--)
 		udelay(10);
-	}
-	if (count < 0) {
+	if (count < 0)
 		dev_err(dctrl->dev, "SLCDC wait busy state wrong");
-	}
 }
 
 static int wait_dc_state(struct dpu_ctrl *dctrl, uint32_t state, uint32_t flag)
 {
 	unsigned long timeout = 20000;
+
 	while (((!(reg_read(dctrl, DC_ST) & state)) == flag) && timeout) {
 		timeout--;
 		udelay(10);
 	}
 	if (timeout <= 0) {
-		printk("LCD wait state timeout! state = 0x%08x, DC_ST = 0x%08lx\n", state, reg_read(dctrl, DC_ST));
+		printk("LCD wait state timeout! state = 0x%08x, DC_ST = 0x%08lx\n",
+		       state, reg_read(dctrl, DC_ST));
 		return -1;
 	}
 
@@ -818,30 +905,30 @@ static void ingenicfb_slcd_mcu_init(struct dpu_ctrl *dctrl)
 	uint32_t i;
 
 	smart_config = panel->smart_config;
-	if (panel->lcd_type != LCD_TYPE_SLCD || smart_config == NULL) {
+	if (panel->lcd_type != LCD_TYPE_SLCD || smart_config == NULL)
 		return;
-	}
 
 	data_table = smart_config->data_table;
 	length_data_table = smart_config->length_data_table;
 	if (length_data_table && data_table) {
 		for (i = 0; i < length_data_table; i++) {
 			switch (data_table[i].type) {
-				case SMART_CONFIG_DATA:
-					slcd_send_mcu_data(dctrl, data_table[i].value);
-					break;
-				case SMART_CONFIG_PRM:
-					slcd_send_mcu_prm(dctrl, data_table[i].value);
-					break;
-				case SMART_CONFIG_CMD:
-					slcd_send_mcu_command(dctrl, data_table[i].value);
-					break;
-				case SMART_CONFIG_UDELAY:
-					udelay(data_table[i].value);
-					break;
-				default:
-					printk("Unknow SLCD data type\n");
-					break;
+			case SMART_CONFIG_DATA:
+				slcd_send_mcu_data(dctrl, data_table[i].value);
+				break;
+			case SMART_CONFIG_PRM:
+				slcd_send_mcu_prm(dctrl, data_table[i].value);
+				break;
+			case SMART_CONFIG_CMD:
+				slcd_send_mcu_command(dctrl,
+						      data_table[i].value);
+				break;
+			case SMART_CONFIG_UDELAY:
+				udelay(data_table[i].value);
+				break;
+			default:
+				printk("Unknow SLCD data type\n");
+				break;
 			}
 		}
 	}
@@ -869,120 +956,112 @@ static void tft_timing_init(struct dpu_ctrl *dctrl, struct fb_videomode *modes)
 	vde = vds + modes->yres;
 
 	reg_write(dctrl, DC_TFT_HSYNC,
-	          (hps << DC_HPS_LBIT) |
-	          (hpe << DC_HPE_LBIT));
+		  (hps << DC_HPS_LBIT) | (hpe << DC_HPE_LBIT));
 	reg_write(dctrl, DC_TFT_VSYNC,
-	          (vps << DC_VPS_LBIT) |
-	          (vpe << DC_VPE_LBIT));
+		  (vps << DC_VPS_LBIT) | (vpe << DC_VPE_LBIT));
 	reg_write(dctrl, DC_TFT_HDE,
-	          (hds << DC_HDS_LBIT) |
-	          (hde << DC_HDE_LBIT));
+		  (hds << DC_HDS_LBIT) | (hde << DC_HDE_LBIT));
 	reg_write(dctrl, DC_TFT_VDE,
-	          (vds << DC_VDS_LBIT) |
-	          (vde << DC_VDE_LBIT));
+		  (vds << DC_VDS_LBIT) | (vde << DC_VDE_LBIT));
 }
 
-void tft_cfg_init(struct dpu_ctrl *dctrl, struct tft_config *tft_config)
+static void tft_cfg_init(struct dpu_ctrl *dctrl, struct tft_config *tft_config)
 {
 	uint32_t tft_cfg;
 	uint32_t lcd_cgu;
 
 	lcd_cgu = *(volatile unsigned int *)(0xb0000064);
-	if (tft_config->pix_clk_inv) {
+	if (tft_config->pix_clk_inv)
 		lcd_cgu |= (0x1 << 26);
-	} else {
+	else
 		lcd_cgu &= ~(0x1 << 26);
-	}
 	*(volatile unsigned int *)(0xb0000064) = lcd_cgu;
 
 	tft_cfg = reg_read(dctrl, DC_TFT_CFG);
-	if (tft_config->de_dl) {
+	if (tft_config->de_dl)
 		tft_cfg |= DC_DE_DL;
-	} else {
+	else
 		tft_cfg &= ~DC_DE_DL;
-	}
 
-	if (tft_config->sync_dl) {
+	if (tft_config->sync_dl)
 		tft_cfg |= DC_SYNC_DL;
-	} else {
+	else
 		tft_cfg &= ~DC_SYNC_DL;
-	}
-	if (tft_config->vsync_dl) {
+	if (tft_config->vsync_dl)
 		tft_cfg |= DC_VSYNC_DL;
-	} else {
+	else
 		tft_cfg &= ~DC_VSYNC_DL;
-	}
 
 	tft_cfg &= ~DC_COLOR_EVEN_MASK;
 	switch (tft_config->color_even) {
-		case TFT_LCD_COLOR_EVEN_RGB:
-			tft_cfg |= DC_EVEN_RGB;
-			break;
-		case TFT_LCD_COLOR_EVEN_RBG:
-			tft_cfg |= DC_EVEN_RBG;
-			break;
-		case TFT_LCD_COLOR_EVEN_BGR:
-			tft_cfg |= DC_EVEN_BGR;
-			break;
-		case TFT_LCD_COLOR_EVEN_BRG:
-			tft_cfg |= DC_EVEN_BRG;
-			break;
-		case TFT_LCD_COLOR_EVEN_GBR:
-			tft_cfg |= DC_EVEN_GBR;
-			break;
-		case TFT_LCD_COLOR_EVEN_GRB:
-			tft_cfg |= DC_EVEN_GRB;
-			break;
-		default:
-			printk("err!\n");
-			break;
+	case TFT_LCD_COLOR_EVEN_RGB:
+		tft_cfg |= DC_EVEN_RGB;
+		break;
+	case TFT_LCD_COLOR_EVEN_RBG:
+		tft_cfg |= DC_EVEN_RBG;
+		break;
+	case TFT_LCD_COLOR_EVEN_BGR:
+		tft_cfg |= DC_EVEN_BGR;
+		break;
+	case TFT_LCD_COLOR_EVEN_BRG:
+		tft_cfg |= DC_EVEN_BRG;
+		break;
+	case TFT_LCD_COLOR_EVEN_GBR:
+		tft_cfg |= DC_EVEN_GBR;
+		break;
+	case TFT_LCD_COLOR_EVEN_GRB:
+		tft_cfg |= DC_EVEN_GRB;
+		break;
+	default:
+		printk("err!\n");
+		break;
 	}
 
 	tft_cfg &= ~DC_COLOR_ODD_MASK;
 	switch (tft_config->color_odd) {
-		case TFT_LCD_COLOR_ODD_RGB:
-			tft_cfg |= DC_ODD_RGB;
-			break;
-		case TFT_LCD_COLOR_ODD_RBG:
-			tft_cfg |= DC_ODD_RBG;
-			break;
-		case TFT_LCD_COLOR_ODD_BGR:
-			tft_cfg |= DC_ODD_BGR;
-			break;
-		case TFT_LCD_COLOR_ODD_BRG:
-			tft_cfg |= DC_ODD_BRG;
-			break;
-		case TFT_LCD_COLOR_ODD_GBR:
-			tft_cfg |= DC_ODD_GBR;
-			break;
-		case TFT_LCD_COLOR_ODD_GRB:
-			tft_cfg |= DC_ODD_GRB;
-			break;
-		default:
-			printk("err!\n");
-			break;
+	case TFT_LCD_COLOR_ODD_RGB:
+		tft_cfg |= DC_ODD_RGB;
+		break;
+	case TFT_LCD_COLOR_ODD_RBG:
+		tft_cfg |= DC_ODD_RBG;
+		break;
+	case TFT_LCD_COLOR_ODD_BGR:
+		tft_cfg |= DC_ODD_BGR;
+		break;
+	case TFT_LCD_COLOR_ODD_BRG:
+		tft_cfg |= DC_ODD_BRG;
+		break;
+	case TFT_LCD_COLOR_ODD_GBR:
+		tft_cfg |= DC_ODD_GBR;
+		break;
+	case TFT_LCD_COLOR_ODD_GRB:
+		tft_cfg |= DC_ODD_GRB;
+		break;
+	default:
+		printk("err!\n");
+		break;
 	}
 
 	tft_cfg &= ~DC_MODE_MASK;
 	switch (tft_config->mode) {
-		case TFT_LCD_MODE_PARALLEL_888:
-			tft_cfg |= DC_MODE_PARALLEL_888;
-			break;
-		case TFT_LCD_MODE_PARALLEL_666:
-			tft_cfg |= DC_MODE_PARALLEL_666;
-			break;
-		case TFT_LCD_MODE_PARALLEL_565:
-			tft_cfg |= DC_MODE_PARALLEL_565;
-			break;
-		case TFT_LCD_MODE_SERIAL_RGB:
-			tft_cfg |= DC_MODE_SERIAL_8BIT_RGB;
-			break;
-		case TFT_LCD_MODE_SERIAL_RGBD:
-			tft_cfg |= DC_MODE_SERIAL_8BIT_RGBD;
-			break;
-		default:
-			printk("err!\n");
-			break;
+	case TFT_LCD_MODE_PARALLEL_888:
+		tft_cfg |= DC_MODE_PARALLEL_888;
+		break;
+	case TFT_LCD_MODE_PARALLEL_666:
+		tft_cfg |= DC_MODE_PARALLEL_666;
+		break;
+	case TFT_LCD_MODE_PARALLEL_565:
+		tft_cfg |= DC_MODE_PARALLEL_565;
+		break;
+	case TFT_LCD_MODE_SERIAL_RGB:
+		tft_cfg |= DC_MODE_SERIAL_8BIT_RGB;
+		break;
+	case TFT_LCD_MODE_SERIAL_RGBD:
+		tft_cfg |= DC_MODE_SERIAL_8BIT_RGBD;
+		break;
+	default:
+		printk("err!\n");
+		break;
 	}
 	reg_write(dctrl, DC_TFT_CFG, tft_cfg);
 }
@@ -997,15 +1076,14 @@ static int ingenicfb_tft_set_par(struct dpu_ctrl *dctrl)
 
 	tft_timing_init(dctrl, mode);
 	tft_cfg_init(dctrl, panel->tft_config);
-	if (panel_ops && panel_ops->enable) {
+	if (panel_ops && panel_ops->enable)
 		panel_ops->enable(panel);
-	}
 
 	return 0;
 }
 
 static void slcd_cfg_init(struct dpu_ctrl *dctrl,
-                          struct smart_config *smart_config)
+			  struct smart_config *smart_config)
 {
 	uint32_t slcd_cfg;
 
@@ -1021,129 +1099,121 @@ static void slcd_cfg_init(struct dpu_ctrl *dctrl,
 	if (smart_config->te_switch) {
 		slcd_cfg |= DC_TE_SWITCH;
 
-		if (smart_config->te_dp) {
+		if (smart_config->te_dp)
 			slcd_cfg |= DC_TE_DP;
-		} else {
+		else
 			slcd_cfg &= ~DC_TE_DP;
-		}
-		if (smart_config->te_md) {
+		if (smart_config->te_md)
 			slcd_cfg |= DC_TE_MD;
-		} else {
+		else
 			slcd_cfg &= ~DC_TE_MD;
-		}
-		if (smart_config->te_anti_jit) {
+		if (smart_config->te_anti_jit)
 			slcd_cfg |= DC_TE_ANTI_JIT;
-		} else {
+		else
 			slcd_cfg &= ~DC_TE_ANTI_JIT;
-		}
 	} else {
 		slcd_cfg &= ~DC_TE_SWITCH;
 	}
 
-	if (smart_config->te_mipi_switch) {
+	if (smart_config->te_mipi_switch)
 		slcd_cfg |= DC_TE_MIPI_SWITCH;
-	} else {
+	else
 		slcd_cfg &= ~DC_TE_MIPI_SWITCH;
-	}
 
-	if (smart_config->dc_md) {
+	if (smart_config->dc_md)
 		slcd_cfg |= DC_DC_MD;
-	} else {
+	else
 		slcd_cfg &= ~DC_DC_MD;
-	}
 
-	if (smart_config->wr_md) {
+	if (smart_config->wr_md)
 		slcd_cfg |= DC_WR_DP;
-	} else {
+	else
 		slcd_cfg &= ~DC_WR_DP;
-	}
 
 	slcd_cfg &= ~DC_DBI_TYPE_MASK;
 	switch (smart_config->smart_type) {
-		case SMART_LCD_TYPE_8080:
-			slcd_cfg |= DC_DBI_TYPE_B_8080;
-			break;
-		case SMART_LCD_TYPE_6800:
-			slcd_cfg |= DC_DBI_TYPE_A_6800;
-			break;
-		case SMART_LCD_TYPE_SPI_3:
-			slcd_cfg |= DC_DBI_TYPE_C_SPI_3;
-			break;
-		case SMART_LCD_TYPE_SPI_4:
-			slcd_cfg |= DC_DBI_TYPE_C_SPI_4;
-			break;
-		default:
-			printk("err!\n");
-			break;
+	case SMART_LCD_TYPE_8080:
+		slcd_cfg |= DC_DBI_TYPE_B_8080;
+		break;
+	case SMART_LCD_TYPE_6800:
+		slcd_cfg |= DC_DBI_TYPE_A_6800;
+		break;
+	case SMART_LCD_TYPE_SPI_3:
+		slcd_cfg |= DC_DBI_TYPE_C_SPI_3;
+		break;
+	case SMART_LCD_TYPE_SPI_4:
+		slcd_cfg |= DC_DBI_TYPE_C_SPI_4;
+		break;
+	default:
+		printk("err!\n");
+		break;
 	}
 
 	slcd_cfg &= ~DC_DATA_FMT_MASK;
 	switch (smart_config->pix_fmt) {
-		case SMART_LCD_FORMAT_888:
-			slcd_cfg |= DC_DATA_FMT_888;
-			break;
-		case SMART_LCD_FORMAT_666:
-			slcd_cfg |= DC_DATA_FMT_666;
-			break;
-		case SMART_LCD_FORMAT_565:
-			slcd_cfg |= DC_DATA_FMT_565;
-			break;
-		default:
-			printk("err!\n");
-			break;
+	case SMART_LCD_FORMAT_888:
+		slcd_cfg |= DC_DATA_FMT_888;
+		break;
+	case SMART_LCD_FORMAT_666:
+		slcd_cfg |= DC_DATA_FMT_666;
+		break;
+	case SMART_LCD_FORMAT_565:
+		slcd_cfg |= DC_DATA_FMT_565;
+		break;
+	default:
+		printk("err!\n");
+		break;
 	}
 
 	slcd_cfg &= ~DC_DWIDTH_MASK;
 	switch (smart_config->dwidth) {
-		case SMART_LCD_DWIDTH_8_BIT:
-			slcd_cfg |= DC_DWIDTH_8BITS;
-			break;
-		case SMART_LCD_DWIDTH_9_BIT:
-			slcd_cfg |= DC_DWIDTH_9BITS;
-			break;
-		case SMART_LCD_DWIDTH_16_BIT:
-			slcd_cfg |= DC_DWIDTH_16BITS;
-			break;
-		case SMART_LCD_DWIDTH_18_BIT:
-			slcd_cfg |= DC_DWIDTH_18BITS;
-			break;
-		case SMART_LCD_DWIDTH_24_BIT:
-			slcd_cfg |= DC_DWIDTH_24BITS;
-			break;
-		default:
-			printk("err!\n");
-			break;
+	case SMART_LCD_DWIDTH_8_BIT:
+		slcd_cfg |= DC_DWIDTH_8BITS;
+		break;
+	case SMART_LCD_DWIDTH_9_BIT:
+		slcd_cfg |= DC_DWIDTH_9BITS;
+		break;
+	case SMART_LCD_DWIDTH_16_BIT:
+		slcd_cfg |= DC_DWIDTH_16BITS;
+		break;
+	case SMART_LCD_DWIDTH_18_BIT:
+		slcd_cfg |= DC_DWIDTH_18BITS;
+		break;
+	case SMART_LCD_DWIDTH_24_BIT:
+		slcd_cfg |= DC_DWIDTH_24BITS;
+		break;
+	default:
+		printk("err!\n");
+		break;
 	}
 
 	slcd_cfg &= ~DC_CWIDTH_MASK;
 	switch (smart_config->cwidth) {
-		case SMART_LCD_CWIDTH_8_BIT:
-			slcd_cfg |= DC_CWIDTH_8BITS;
-			break;
-		case SMART_LCD_CWIDTH_9_BIT:
-			slcd_cfg |= DC_CWIDTH_9BITS;
-			break;
-		case SMART_LCD_CWIDTH_16_BIT:
-			slcd_cfg |= DC_CWIDTH_16BITS;
-			break;
-		case SMART_LCD_CWIDTH_18_BIT:
-			slcd_cfg |= DC_CWIDTH_18BITS;
-			break;
-		case SMART_LCD_CWIDTH_24_BIT:
-			slcd_cfg |= DC_CWIDTH_24BITS;
-			break;
-		default:
-			printk("err!\n");
-			break;
+	case SMART_LCD_CWIDTH_8_BIT:
+		slcd_cfg |= DC_CWIDTH_8BITS;
+		break;
+	case SMART_LCD_CWIDTH_9_BIT:
+		slcd_cfg |= DC_CWIDTH_9BITS;
+		break;
+	case SMART_LCD_CWIDTH_16_BIT:
+		slcd_cfg |= DC_CWIDTH_16BITS;
+		break;
+	case SMART_LCD_CWIDTH_18_BIT:
+		slcd_cfg |= DC_CWIDTH_18BITS;
+		break;
+	case SMART_LCD_CWIDTH_24_BIT:
+		slcd_cfg |= DC_CWIDTH_24BITS;
+		break;
+	default:
+		printk("err!\n");
+		break;
 	}
 
 	reg_write(dctrl, DC_SLCD_CFG, slcd_cfg);
-
-	return;
 }
 
 static int slcd_timing_init(struct dpu_ctrl *dctrl, struct lcd_panel *panel,
-                            struct fb_videomode *mode)
+			    struct fb_videomode *mode)
 {
 	uint32_t width = mode->xres;
 	uint32_t height = mode->yres;
@@ -1157,20 +1227,17 @@ static int slcd_timing_init(struct dpu_ctrl *dctrl, struct lcd_panel *panel,
 
 	/*frm_size*/
 	reg_write(dctrl, DC_SLCD_FRM_SIZE,
-	          ((width << DC_SLCD_FRM_H_SIZE_LBIT) |
-	           (height << DC_SLCD_FRM_V_SIZE_LBIT)));
+		  ((width << DC_SLCD_FRM_H_SIZE_LBIT) |
+		   (height << DC_SLCD_FRM_V_SIZE_LBIT)));
 
 	/* wr duty */
 	reg_write(dctrl, DC_SLCD_WR_DUTY,
-	          ((dhtime << DC_DSTIME_LBIT) |
-	           (dltime << DC_DDTIME_LBIT) |
-	           (chtime << DC_CSTIME_LBIT) |
-	           (cltime << DC_CDTIME_LBIT)));
+		  ((dhtime << DC_DSTIME_LBIT) | (dltime << DC_DDTIME_LBIT) |
+		   (chtime << DC_CSTIME_LBIT) | (cltime << DC_CDTIME_LBIT)));
 
 	/* slcd timing */
 	reg_write(dctrl, DC_SLCD_TIMING,
-	          ((tah << DC_TAH_LBIT) |
-	           (tas << DC_TAS_LBIT)));
+		  ((tah << DC_TAH_LBIT) | (tas << DC_TAS_LBIT)));
 
 	/* slow time */
 	reg_write(dctrl, DC_SLCD_SLOW_TIME, slowtime);
@@ -1189,17 +1256,11 @@ static int ingenicfb_slcd_set_par(struct dpu_ctrl *dctrl)
 	slcd_cfg_init(dctrl, panel->smart_config);
 	slcd_timing_init(dctrl, panel, mode);
 
-	if (panel_ops && panel_ops->enable) {
+	if (panel_ops && panel_ops->enable)
 		panel_ops->enable(panel);
-	}
 	ingenicfb_slcd_mcu_init(dctrl);
 
 	return 0;
-}
-
-void disp_interface_change(struct dpu_ctrl *dctrl, int type)
-{
-
 }
 
 static void disp_common_init(struct dpu_ctrl *dctrl, struct lcd_panel *panel)
@@ -1213,7 +1274,7 @@ static void disp_common_init(struct dpu_ctrl *dctrl, struct lcd_panel *panel)
 	} else if (panel->lcd_type == LCD_TYPE_MIPI_SLCD) {
 		disp_com |= DC_DISP_COM_MIPI_SLCD;
 	} else if (panel->lcd_type == LCD_TYPE_LVDS_VESA ||
-	           panel->lcd_type == LCD_TYPE_LVDS_JEIDA) {
+		   panel->lcd_type == LCD_TYPE_LVDS_JEIDA) {
 		disp_com |= DC_DISP_COM_LVDS;
 	} else {
 		disp_com |= DC_DISP_COM_TFT;
@@ -1222,11 +1283,11 @@ static void disp_common_init(struct dpu_ctrl *dctrl, struct lcd_panel *panel)
 		disp_com |= DC_DP_DITHER_EN;
 		disp_com &= ~DC_DP_DITHER_DW_MASK;
 		disp_com |= panel->dither.dither_red
-		            << DC_DP_DITHER_DW_RED_LBIT;
+			    << DC_DP_DITHER_DW_RED_LBIT;
 		disp_com |= panel->dither.dither_green
-		            << DC_DP_DITHER_DW_GREEN_LBIT;
+			    << DC_DP_DITHER_DW_GREEN_LBIT;
 		disp_com |= panel->dither.dither_blue
-		            << DC_DP_DITHER_DW_BLUE_LBIT;
+			    << DC_DP_DITHER_DW_BLUE_LBIT;
 	} else {
 		disp_com &= ~DC_DP_DITHER_EN;
 	}
@@ -1234,10 +1295,13 @@ static void disp_common_init(struct dpu_ctrl *dctrl, struct lcd_panel *panel)
 
 	/* QOS */
 #ifdef CONFIG_SOC_X2600
-	reg_write(dctrl, DC_PCFG_RD_CTRL, DC_COMP_ARQOS_CTRL | DC_COMP_ARQOS_VAL_3 | DC_RDMA_ARQOS_CTRL | DC_RDMA_ARQOS_VAL_3);
+	reg_write(dctrl, DC_PCFG_RD_CTRL,
+		  DC_COMP_ARQOS_CTRL | DC_COMP_ARQOS_VAL_3 |
+			  DC_RDMA_ARQOS_CTRL | DC_RDMA_ARQOS_VAL_3);
 	reg_write(dctrl, DC_PCFG_WR_CTRL, DC_AWQOS_CTRL | DC_AWQOS_VAL_3);
 #else
-	reg_write(dctrl, DC_PCFG_RD_CTRL, DC_COMP_ARQOS_CTRL | DC_COMP_ARQOS_VAL_3);
+	reg_write(dctrl, DC_PCFG_RD_CTRL,
+		  DC_COMP_ARQOS_CTRL | DC_COMP_ARQOS_VAL_3);
 #endif
 #if 0
 	reg_write(dctrl, DC_PCFG_RD_CTRL, 7);
@@ -1250,17 +1314,16 @@ static void disp_common_init(struct dpu_ctrl *dctrl, struct lcd_panel *panel)
 
 static void common_cfg_init(struct dpu_ctrl *dctrl)
 {
-	unsigned com_cfg = 0;
+	unsigned int com_cfg = 0;
 
 	com_cfg = reg_read(dctrl, DC_COM_CONFIG);
 	/*Keep COM_CONFIG reg first bit 0 */
 
 	com_cfg &= ~DC_OUT_SEL_MASK;
-	if (dctrl->chan == DATA_CH_RDMA) {
+	if (dctrl->chan == DATA_CH_RDMA)
 		com_cfg |= DC_OUT_SEL_RDMA;
-	} else {
+	else
 		com_cfg |= DC_OUT_SEL_CMP;
-	}
 
 	/* set burst length 16*/
 #ifdef CONFIG_SOC_X2600
@@ -1283,11 +1346,13 @@ int ingenic_set_lvds_display_clk(struct dpu_ctrl *dctrl)
 	unsigned int pclk_rate = 0;
 	struct clk *pclk_parent;
 	int i = 0;
-	pclk_rate =  dctrl->panel->dsi_pdata->video_config.pixel_clock * 1000;
-	for (i = 0; i < sizeof(pclk_epll_tab) / sizeof(struct x2600_lvds_pclk_param); i++) {
-		if (pclk_rate == pclk_epll_tab[i].pclk_freq) {
+
+	pclk_rate = dctrl->panel->dsi_pdata->video_config.pixel_clock * 1000;
+	for (i = 0;
+	     i < sizeof(pclk_epll_tab) / sizeof(struct x2600_lvds_pclk_param);
+	     i++) {
+		if (pclk_rate == pclk_epll_tab[i].pclk_freq)
 			break;
-		}
 	}
 	if (i < 0) {
 		printk("ERROR: cannot get pclk epll param \n");
@@ -1312,9 +1377,8 @@ void ingenic_set_pixclk(struct dpu_ctrl *dctrl, unsigned int pixclock_khz)
 	clk = clk_get_parent(dctrl->pclk);
 	prate = clk_get_rate(clk);
 
-	if (prate % rate) {
+	if (prate % rate)
 		rate = prate / (prate / rate) + 1;
-	}
 
 	clk_set_rate(dctrl->pclk, rate);
 }
@@ -1325,10 +1389,10 @@ void ingenic_set_pixclk(struct dpu_ctrl *dctrl, unsigned int pixclock_khz)
  *
  *  1. 根据rdma需求的配置信息，配置rdma描述符.
  *  2. 控制器需要处于停止状态?
- * */
-int dpu_ctrl_rdma_setup(struct dpu_ctrl *dctrl, struct rdma_setup_info *rdma_info)
+ */
+int dpu_ctrl_rdma_setup(struct dpu_ctrl *dctrl,
+			struct rdma_setup_info *rdma_info)
 {
-
 	struct ingenicfb_sreadesc **sreadesc;
 	int i = 0;
 
@@ -1336,7 +1400,8 @@ int dpu_ctrl_rdma_setup(struct dpu_ctrl *dctrl, struct rdma_setup_info *rdma_inf
 	sreadesc = dctrl->sreadesc;
 	for (i = 0; i < rdma_info->nframes; i++) {
 		sreadesc[i]->RdmaNextCfgAddr = dctrl->sreadesc_phys[i];
-		sreadesc[i]->FrameBufferAddr = (uint32_t)rdma_info->vidmem_phys[i];
+		sreadesc[i]->FrameBufferAddr =
+			(uint32_t)rdma_info->vidmem_phys[i];
 		sreadesc[i]->Stride = rdma_info->stride;
 		sreadesc[i]->ChainCfg.d32 = 0;
 		sreadesc[i]->ChainCfg.b.format = rdma_info->format;
@@ -1344,7 +1409,8 @@ int dpu_ctrl_rdma_setup(struct dpu_ctrl *dctrl, struct rdma_setup_info *rdma_inf
 		sreadesc[i]->ChainCfg.b.change_2_cmp = 0;
 		sreadesc[i]->ChainCfg.b.chain_end = !rdma_info->continuous;
 #ifdef TEST_IRQ
-		sreadesc[i]->InterruptControl.d32 = DC_SOS_MSK | DC_EOS_MSK | DC_EOD_MSK;
+		sreadesc[i]->InterruptControl.d32 = DC_SOS_MSK | DC_EOS_MSK |
+						    DC_EOD_MSK;
 #else
 		sreadesc[i]->InterruptControl.d32 = DC_SOS_MSK;
 #endif
@@ -1352,7 +1418,8 @@ int dpu_ctrl_rdma_setup(struct dpu_ctrl *dctrl, struct rdma_setup_info *rdma_inf
 	sreadesc[0]->RdmaNextCfgAddr = dctrl->sreadesc_phys[0];
 	dctrl->rdma_last_frame = 0;
 	if (&dctrl->rdma_info != rdma_info) {
-		memcpy(&dctrl->rdma_info, rdma_info, sizeof(struct rdma_setup_info));
+		memcpy(&dctrl->rdma_info, rdma_info,
+		       sizeof(struct rdma_setup_info));
 	}
 
 	//dump_rdma_desc(dctrl);
@@ -1366,8 +1433,12 @@ int dpu_ctrl_rdma_change(struct dpu_ctrl *dctrl, int frame)
 
 	/*如果此时正处于直通显示, 需要停止直通，切换到rdma通道.*/
 
-	if (reg_read(dctrl, DC_RDMA_CHAIN_SITE) != dctrl->sreadesc_phys[dctrl->rdma_last_frame]) {
-		dev_warn_ratelimited(dctrl->dev, "[rdma] last frame [%d] still in changing!\n", dctrl->rdma_changing_frame);
+	if (reg_read(dctrl, DC_RDMA_CHAIN_SITE) !=
+	    dctrl->sreadesc_phys[dctrl->rdma_last_frame]) {
+		dev_warn_ratelimited(
+			dctrl->dev,
+			"[rdma] last frame [%d] still in changing!\n",
+			dctrl->rdma_changing_frame);
 #ifdef CONFIG_MMU_NOTIFIER
 		dctrl_tlb_invalidate_ch(dctrl, DC_ALL_INVLD);
 #endif
@@ -1387,7 +1458,8 @@ int dpu_ctrl_rdma_change(struct dpu_ctrl *dctrl, int frame)
  */
 bool dpu_ctrl_rdma_frame_taken(struct dpu_ctrl *dctrl, int frame)
 {
-	return reg_read(dctrl, DC_RDMA_CHAIN_SITE) == dctrl->sreadesc_phys[frame];
+	return reg_read(dctrl, DC_RDMA_CHAIN_SITE) ==
+	       dctrl->sreadesc_phys[frame];
 }
 
 /* From the frame panned to last, which may have come while blanked. */
@@ -1414,10 +1486,13 @@ int dpu_ctrl_rdma_stop(struct dpu_ctrl *dctrl, enum stop_mode mode)
 		dctrl->srd_stopped = 0;
 		reg_write(dctrl, DC_CTRL, DC_GEN_STP_RDMA);
 		dev_info(dctrl->dev, "stopping rdma ...\n");
-		ret = wait_event_interruptible_timeout(dctrl->wq,
-		                                       dctrl->srd_stopped == 1, msecs_to_jiffies(1000 / dctrl->active_video_mode->refresh + 3));
+		ret = wait_event_interruptible_timeout(
+			dctrl->wq, dctrl->srd_stopped == 1,
+			msecs_to_jiffies(
+				1000 / dctrl->active_video_mode->refresh + 3));
 		if ((ret == 0) && reg_read(dctrl, DC_ST) & DC_SRD_WORKING) {
-			dev_err(dctrl->dev, "dpu rdma wait gen stop timeout!!!\n");
+			dev_err(dctrl->dev,
+				"dpu rdma wait gen stop timeout!!!\n");
 #ifdef CONFIG_FB_INGENIC_DUMP
 			dump_lcdc_registers(dctrl);
 #endif
@@ -1427,12 +1502,13 @@ int dpu_ctrl_rdma_stop(struct dpu_ctrl *dctrl, enum stop_mode mode)
 	return 0;
 }
 
-static int dpu_comp_framedesc_setup(struct dpu_ctrl *dctrl, struct comp_setup_info *comp_info)
+static int dpu_comp_framedesc_setup(struct dpu_ctrl *dctrl,
+				    struct comp_setup_info *comp_info)
 {
 	struct ingenicfb_framedesc **framedesc;
 	struct ingenicfb_frm_cfg *frm_cfg = &comp_info->frm_cfg;
 	struct ingenicfb_lay_cfg *lay_cfg = frm_cfg->lay_cfg;
-	struct wback_cfg *wback_info    = &frm_cfg->wback_info;
+	struct wback_cfg *wback_info = &frm_cfg->wback_info;
 	unsigned int next_frame = dctrl->comp_next_frame;
 
 	/*update framedesc*/
@@ -1441,14 +1517,19 @@ static int dpu_comp_framedesc_setup(struct dpu_ctrl *dctrl, struct comp_setup_in
 
 	/*构建链接自己的帧描述符.*/
 
-	framedesc[next_frame]->FrameNextCfgAddr = dctrl->framedesc_phys[next_frame];
+	framedesc[next_frame]->FrameNextCfgAddr =
+		dctrl->framedesc_phys[next_frame];
 	framedesc[next_frame]->FrameSize.d32 = 0;
 	framedesc[next_frame]->FrameSize.b.width = frm_cfg->width;
 	framedesc[next_frame]->FrameSize.b.height = frm_cfg->height;
 	framedesc[next_frame]->FrameCtrl.d32 = 0;
-	framedesc[next_frame]->FrameCtrl.b.stop = comp_info->out_mode == COMP_DIRECT_OUT ? 0 : 1; //当直接显示时，帧描述符不停止.
+	framedesc[next_frame]->FrameCtrl.b.stop =
+		comp_info->out_mode == COMP_DIRECT_OUT ?
+			0 :
+			1; //当直接显示时，帧描述符不停止.
 	framedesc[next_frame]->FrameCtrl.b.wb_en = !!wback_info->en;
-	framedesc[next_frame]->FrameCtrl.b.direct_en = comp_info->out_mode == COMP_DIRECT_OUT ? 1 : 0;
+	framedesc[next_frame]->FrameCtrl.b.direct_en =
+		comp_info->out_mode == COMP_DIRECT_OUT ? 1 : 0;
 	framedesc[next_frame]->FrameCtrl.b.change_2_rdma = 0;
 	framedesc[next_frame]->FrameCtrl.b.wb_dither_en = 0;
 	framedesc[next_frame]->FrameCtrl.b.wb_dither_auto = 0;
@@ -1462,18 +1543,24 @@ static int dpu_comp_framedesc_setup(struct dpu_ctrl *dctrl, struct comp_setup_in
 	framedesc[next_frame]->FrameCtrl.b.wb_format = wback_info->fmt;
 #ifdef CONFIG_SOC_X2600
 	struct fb_videomode *mode = dctrl->active_video_mode;
+
 	if (dctrl->rot_cfg.rot_angle != 0) {
-		framedesc[next_frame]->WritebackAddr = dctrl->rot_wbbuf_phy[dctrl->rot_cfg.next_wbbuf];
+		framedesc[next_frame]->WritebackAddr =
+			dctrl->rot_wbbuf_phy[dctrl->rot_cfg.next_wbbuf];
 		framedesc[next_frame]->FrameCtrl.b.wb_en = 1;
 		framedesc[next_frame]->FrameCtrl.b.direct_en = 0;
 		framedesc[next_frame]->FrameCtrl.b.wb_format = 7;
 		framedesc[next_frame]->WritebackStride = mode->xres;
 	}
 #endif
-	framedesc[next_frame]->Layer0CfgAddr = dctrl->layerdesc_phys[next_frame][0];
-	framedesc[next_frame]->Layer1CfgAddr = dctrl->layerdesc_phys[next_frame][1];
-	framedesc[next_frame]->Layer2CfgAddr = dctrl->layerdesc_phys[next_frame][2];
-	framedesc[next_frame]->Layer3CfgAddr = dctrl->layerdesc_phys[next_frame][3];
+	framedesc[next_frame]->Layer0CfgAddr =
+		dctrl->layerdesc_phys[next_frame][0];
+	framedesc[next_frame]->Layer1CfgAddr =
+		dctrl->layerdesc_phys[next_frame][1];
+	framedesc[next_frame]->Layer2CfgAddr =
+		dctrl->layerdesc_phys[next_frame][2];
+	framedesc[next_frame]->Layer3CfgAddr =
+		dctrl->layerdesc_phys[next_frame][3];
 	framedesc[next_frame]->LayCfgEn.d32 = 0;
 	framedesc[next_frame]->LayCfgEn.b.lay0_scl_en = lay_cfg[0].lay_scale_en;
 	framedesc[next_frame]->LayCfgEn.b.lay1_scl_en = lay_cfg[1].lay_scale_en;
@@ -1490,18 +1577,17 @@ static int dpu_comp_framedesc_setup(struct dpu_ctrl *dctrl, struct comp_setup_in
 
 	/*使能写回功能，则认为是需要开启EOW中断.*/
 	//  if((comp_info->out_mode == COMP_WRITE_BACK) && (wback_info->en == 1)) {
-	if (comp_info->out_mode == COMP_WRITE_BACK) {
+	if (comp_info->out_mode == COMP_WRITE_BACK)
 		framedesc[next_frame]->InterruptControl.d32 = DC_EOW_MSK;
-	} else {
+	else
 		framedesc[next_frame]->InterruptControl.d32 = DC_SOC_MSK;
-	}
 	/*
-	#ifndef TEST_IRQ
-	framedesc[i]->InterruptControl.d32 = DC_SOC_MSK;
-	#else
-	framedesc[i]->InterruptControl.d32 = DC_SOC_MSK | DC_EOD_MSK | DC_EOW_MSK | DC_EOC_MSK;
-	#endif
-	*/
+	 * #ifndef TEST_IRQ
+	 * framedesc[i]->InterruptControl.d32 = DC_SOC_MSK;
+	 * #else
+	 * framedesc[i]->InterruptControl.d32 = DC_SOC_MSK | DC_EOD_MSK | DC_EOW_MSK | DC_EOC_MSK;
+	 * #endif
+	 */
 
 	return 0;
 }
@@ -1529,15 +1615,13 @@ static int dpu_dmmu_mm_release(void *data)
 		}
 	}
 
-	if (likely(dctrl->tlba)) {
+	if (likely(dctrl->tlba))
 		dctrl->tlba = 0;
-	}
 
 	dpu_ctrl_comp_setup(dctrl, &setup_info);
 	dpu_ctrl_comp_start(dctrl, 0);
 
 	return 0;
-
 }
 
 static struct dmmu_mm_ops dpu_dmmu_mm_ops = {
@@ -1545,7 +1629,8 @@ static struct dmmu_mm_ops dpu_dmmu_mm_ops = {
 };
 #endif
 
-static int dpu_comp_layerdesc_setup(struct dpu_ctrl *dctrl, struct comp_setup_info *comp_info)
+static int dpu_comp_layerdesc_setup(struct dpu_ctrl *dctrl,
+				    struct comp_setup_info *comp_info)
 {
 	struct ingenicfb_frm_cfg *frm_cfg = &comp_info->frm_cfg;
 	struct ingenicfb_lay_cfg *lay_cfg = frm_cfg->lay_cfg;
@@ -1555,8 +1640,12 @@ static int dpu_comp_layerdesc_setup(struct dpu_ctrl *dctrl, struct comp_setup_in
 
 	for (j = 0; j < DPU_SUPPORT_MAX_LAYERS; j++) {
 		if (!lay_cfg[j].lay_en) {
-			dctrl->layerdesc[next_frame][j]->LayerScale.b.target_width = lay_cfg[j].scale_w = 0;
-			dctrl->layerdesc[next_frame][j]->LayerScale.b.target_height = lay_cfg[j].scale_h = 0;
+			dctrl->layerdesc[next_frame][j]
+				->LayerScale.b.target_width =
+				lay_cfg[j].scale_w = 0;
+			dctrl->layerdesc[next_frame][j]
+				->LayerScale.b.target_height =
+				lay_cfg[j].scale_h = 0;
 			dctrl->layerdesc[next_frame][j]->layerresizecoef_x = 0;
 			dctrl->layerdesc[next_frame][j]->layerresizecoef_y = 0;
 			lay_cfg[j].lay_scale_en = 0;
@@ -1564,16 +1653,20 @@ static int dpu_comp_layerdesc_setup(struct dpu_ctrl *dctrl, struct comp_setup_in
 			continue;
 		}
 
-		if ((lay_cfg[j].src_crop_w == 0) || (lay_cfg[j].src_crop_w >= lay_cfg[j].source_w)) {
+		if ((lay_cfg[j].src_crop_w == 0) ||
+		    (lay_cfg[j].src_crop_w >= lay_cfg[j].source_w)) {
 			lay_cfg[j].src_crop_w = lay_cfg[j].source_w;
 		}
 
-		if ((lay_cfg[j].src_crop_h == 0) || (lay_cfg[j].src_crop_h >= lay_cfg[j].source_h)) {
+		if ((lay_cfg[j].src_crop_h == 0) ||
+		    (lay_cfg[j].src_crop_h >= lay_cfg[j].source_h)) {
 			lay_cfg[j].src_crop_h = lay_cfg[j].source_h;
 		}
 
-		if (lay_cfg[j].src_crop_w != lay_cfg[j].scale_w || lay_cfg[j].src_crop_h != lay_cfg[j].scale_h) {
-			if (lay_cfg[j].scale_w == 0 || lay_cfg[j].scale_h == 0) {
+		if (lay_cfg[j].src_crop_w != lay_cfg[j].scale_w ||
+		    lay_cfg[j].src_crop_h != lay_cfg[j].scale_h) {
+			if (lay_cfg[j].scale_w == 0 ||
+			    lay_cfg[j].scale_h == 0) {
 				lay_cfg[j].scale_w = 0;
 				lay_cfg[j].scale_h = 0;
 				lay_cfg[j].lay_scale_en = 0;
@@ -1585,12 +1678,12 @@ static int dpu_comp_layerdesc_setup(struct dpu_ctrl *dctrl, struct comp_setup_in
 		}
 
 		/*
-		    大小，位置，缩放 限制.
-		    目标位置 + 目标缩放宽高，不能超出显示区域.
-		    防止 pos_x 设置超出范围.
-
-		    src_crop_x + src_crop_w <= src_width;
-		*/
+		 * 大小，位置，缩放 限制.
+		 * 目标位置 + 目标缩放宽高，不能超出显示区域.
+		 * 防止 pos_x 设置超出范围.
+		 *
+		 * src_crop_x + src_crop_w <= src_width;
+		 */
 		{
 			unsigned int src_width = lay_cfg[j].source_w;
 			unsigned int src_height = lay_cfg[j].source_h;
@@ -1599,8 +1692,14 @@ static int dpu_comp_layerdesc_setup(struct dpu_ctrl *dctrl, struct comp_setup_in
 			unsigned int src_crop_x = lay_cfg[j].src_crop_x;
 			unsigned int src_crop_y = lay_cfg[j].src_crop_y;
 
-			lay_cfg[j].src_crop_x = src_crop_w + src_crop_x >= src_width ? src_width  - src_crop_w : src_crop_x;
-			lay_cfg[j].src_crop_y = src_crop_h + src_crop_y >= src_height ? src_height - src_crop_h : src_crop_y;
+			lay_cfg[j].src_crop_x =
+				src_crop_w + src_crop_x >= src_width ?
+					src_width - src_crop_w :
+					src_crop_x;
+			lay_cfg[j].src_crop_y =
+				src_crop_h + src_crop_y >= src_height ?
+					src_height - src_crop_h :
+					src_crop_y;
 		}
 		{
 			unsigned int scale_w = lay_cfg[j].scale_w;
@@ -1608,45 +1707,76 @@ static int dpu_comp_layerdesc_setup(struct dpu_ctrl *dctrl, struct comp_setup_in
 
 			unsigned int pos_x = lay_cfg[j].disp_pos_x;
 			unsigned int pos_y = lay_cfg[j].disp_pos_y;
-			lay_cfg[j].disp_pos_x = (pos_x + scale_w) >= frm_cfg->width ? frm_cfg->width - scale_w : pos_x;
-			lay_cfg[j].disp_pos_y = (pos_y + scale_h) >= frm_cfg->height ? frm_cfg->height - scale_h : pos_y;
+
+			lay_cfg[j].disp_pos_x =
+				(pos_x + scale_w) >= frm_cfg->width ?
+					frm_cfg->width - scale_w :
+					pos_x;
+			lay_cfg[j].disp_pos_y =
+				(pos_y + scale_h) >= frm_cfg->height ?
+					frm_cfg->height - scale_h :
+					pos_y;
 		}
 		//printk("layer: %d pos_x: %d, pos_y: %d, scale_w: %d, scale_h: %d, frm_cfg->width: %d, frm_cfg->height: %d\n", j, pos_x, pos_y, scale_w, scale_h, frm_cfg->width, frm_cfg->height);
 
-		dctrl->layerdesc[next_frame][j]->LayerSize.d32      = 0;
-		dctrl->layerdesc[next_frame][j]->LayerSize.b.width  = lay_cfg[j].src_crop_w;
-		dctrl->layerdesc[next_frame][j]->LayerSize.b.height     = lay_cfg[j].src_crop_h;
-		dctrl->layerdesc[next_frame][j]->LayerPos.d32       = 0;
-		dctrl->layerdesc[next_frame][j]->LayerPos.b.x_pos   = lay_cfg[j].disp_pos_x;
-		dctrl->layerdesc[next_frame][j]->LayerPos.b.y_pos   = lay_cfg[j].disp_pos_y;
-		dctrl->layerdesc[next_frame][j]->LayerCfg.d32       = 0;
-		dctrl->layerdesc[next_frame][j]->LayerCfg.b.g_alpha_en  = lay_cfg[j].g_alpha_en;
-		dctrl->layerdesc[next_frame][j]->LayerCfg.b.g_alpha     = lay_cfg[j].g_alpha_val;
-		dctrl->layerdesc[next_frame][j]->LayerCfg.b.color   = lay_cfg[j].color;
+		dctrl->layerdesc[next_frame][j]->LayerSize.d32 = 0;
+		dctrl->layerdesc[next_frame][j]->LayerSize.b.width =
+			lay_cfg[j].src_crop_w;
+		dctrl->layerdesc[next_frame][j]->LayerSize.b.height =
+			lay_cfg[j].src_crop_h;
+		dctrl->layerdesc[next_frame][j]->LayerPos.d32 = 0;
+		dctrl->layerdesc[next_frame][j]->LayerPos.b.x_pos =
+			lay_cfg[j].disp_pos_x;
+		dctrl->layerdesc[next_frame][j]->LayerPos.b.y_pos =
+			lay_cfg[j].disp_pos_y;
+		dctrl->layerdesc[next_frame][j]->LayerCfg.d32 = 0;
+		dctrl->layerdesc[next_frame][j]->LayerCfg.b.g_alpha_en =
+			lay_cfg[j].g_alpha_en;
+		dctrl->layerdesc[next_frame][j]->LayerCfg.b.g_alpha =
+			lay_cfg[j].g_alpha_val;
+		dctrl->layerdesc[next_frame][j]->LayerCfg.b.color =
+			lay_cfg[j].color;
 
 		if (lay_cfg[0].version > 0) {
-			dctrl->layerdesc[next_frame][j]->LayerCfg.b.domain_multi = lay_cfg[j].domain_multi;
+			dctrl->layerdesc[next_frame][j]
+				->LayerCfg.b.domain_multi =
+				lay_cfg[j].domain_multi;
 		} else if (lay_cfg[0].version == 0) {
-			dctrl->layerdesc[next_frame][j]->LayerCfg.b.domain_multi = 1;
+			dctrl->layerdesc[next_frame][j]
+				->LayerCfg.b.domain_multi = 1;
 		} else {
-			printk("lay_cfg[0].version[%x] isn't support\n", lay_cfg[0].version);
-			dctrl->layerdesc[next_frame][j]->LayerCfg.b.domain_multi = 1;
+			printk("lay_cfg[0].version[%x] isn't support\n",
+			       lay_cfg[0].version);
+			dctrl->layerdesc[next_frame][j]
+				->LayerCfg.b.domain_multi = 1;
 		}
 
-		dctrl->layerdesc[next_frame][j]->LayerCfg.b.format  = lay_cfg[j].format;
-		dctrl->layerdesc[next_frame][j]->LayerCfg.b.sharpl  = 0;
-		dctrl->layerdesc[next_frame][j]->LayerStride        = lay_cfg[j].stride;
-		dctrl->layerdesc[next_frame][j]->LayerScale.d32     = 0;
+		dctrl->layerdesc[next_frame][j]->LayerCfg.b.format =
+			lay_cfg[j].format;
+		dctrl->layerdesc[next_frame][j]->LayerCfg.b.sharpl = 0;
+		dctrl->layerdesc[next_frame][j]->LayerStride =
+			lay_cfg[j].stride;
+		dctrl->layerdesc[next_frame][j]->LayerScale.d32 = 0;
 		if (lay_cfg[j].lay_scale_en) {
-			dctrl->layerdesc[next_frame][j]->LayerScale.b.target_width  = lay_cfg[j].scale_w;
-			dctrl->layerdesc[next_frame][j]->LayerScale.b.target_height     = lay_cfg[j].scale_h;
-			dctrl->layerdesc[next_frame][j]->layerresizecoef_x      = (512 * lay_cfg[j].src_crop_w) / lay_cfg[j].scale_w;
-			dctrl->layerdesc[next_frame][j]->layerresizecoef_y      = (512 * lay_cfg[j].src_crop_h) / lay_cfg[j].scale_h;
+			dctrl->layerdesc[next_frame][j]
+				->LayerScale.b.target_width =
+				lay_cfg[j].scale_w;
+			dctrl->layerdesc[next_frame][j]
+				->LayerScale.b.target_height =
+				lay_cfg[j].scale_h;
+			dctrl->layerdesc[next_frame][j]->layerresizecoef_x =
+				(512 * lay_cfg[j].src_crop_w) /
+				lay_cfg[j].scale_w;
+			dctrl->layerdesc[next_frame][j]->layerresizecoef_y =
+				(512 * lay_cfg[j].src_crop_h) /
+				lay_cfg[j].scale_h;
 		} else {
-			dctrl->layerdesc[next_frame][j]->LayerScale.b.target_width  = 0;
-			dctrl->layerdesc[next_frame][j]->LayerScale.b.target_height     = 0;
-			dctrl->layerdesc[next_frame][j]->layerresizecoef_x      = 0;
-			dctrl->layerdesc[next_frame][j]->layerresizecoef_y      = 0;
+			dctrl->layerdesc[next_frame][j]
+				->LayerScale.b.target_width = 0;
+			dctrl->layerdesc[next_frame][j]
+				->LayerScale.b.target_height = 0;
+			dctrl->layerdesc[next_frame][j]->layerresizecoef_x = 0;
+			dctrl->layerdesc[next_frame][j]->layerresizecoef_y = 0;
 		}
 		{
 			unsigned int start_addr = lay_cfg[j].addr[0];
@@ -1654,35 +1784,53 @@ static int dpu_comp_layerdesc_setup(struct dpu_ctrl *dctrl, struct comp_setup_in
 
 #ifdef CONFIG_MMU_NOTIFIER
 			if (lay_cfg[j].tlb_en) {
-
 				unsigned int size = 0;
 				unsigned int uv_size = 0;
 				unsigned int tlba;
-				size = _stride_in_bytes(lay_cfg[j].stride, lay_cfg[j].format) * lay_cfg[j].source_h;
-				uv_size = _stride_in_bytes(lay_cfg[j].uv_stride, lay_cfg[j].format) * lay_cfg[j].source_h / 2;
+
+				size = _stride_in_bytes(lay_cfg[j].stride,
+							lay_cfg[j].format) *
+				       lay_cfg[j].source_h;
+				uv_size = _stride_in_bytes(lay_cfg[j].uv_stride,
+							   lay_cfg[j].format) *
+					  lay_cfg[j].source_h / 2;
 
 				if (start_addr) {
-					tlba = dmmu_map(dctrl->dev, start_addr, size);
+					tlba = dmmu_map(dctrl->dev, start_addr,
+							size);
 				}
 
 				if (start_uvaddr) {
-					tlba = dmmu_map(dctrl->dev, start_uvaddr, uv_size);
+					tlba = dmmu_map(dctrl->dev,
+							start_uvaddr, uv_size);
 				}
 
 				if (tlba == 0) {
-					dev_info(dctrl->dev, "%d dmmu map get 0, disable this layer \n", j);
+					dev_info(
+						dctrl->dev,
+						"%d dmmu map get 0, disable this layer \n",
+						j);
 					lay_cfg[j].lay_en = 0;
-					dctrl->layerdesc[next_frame][j]->LayerScale.b.target_width = lay_cfg[j].scale_w = 0;
-					dctrl->layerdesc[next_frame][j]->LayerScale.b.target_height = lay_cfg[j].scale_h = 0;
-					dctrl->layerdesc[next_frame][j]->layerresizecoef_x = 0;
-					dctrl->layerdesc[next_frame][j]->layerresizecoef_y = 0;
+					dctrl->layerdesc[next_frame][j]
+						->LayerScale.b.target_width =
+						lay_cfg[j].scale_w = 0;
+					dctrl->layerdesc[next_frame][j]
+						->LayerScale.b.target_height =
+						lay_cfg[j].scale_h = 0;
+					dctrl->layerdesc[next_frame][j]
+						->layerresizecoef_x = 0;
+					dctrl->layerdesc[next_frame][j]
+						->layerresizecoef_y = 0;
 					lay_cfg[j].lay_scale_en = 0;
 					lay_cfg[j].tlb_en = 0;
 					continue;
 				}
 
 				if (dctrl->tlba != tlba) {
-					dev_info(dctrl->dev, "setting dpu tlb address from [%x] to [%x]\n", dctrl->tlba, tlba);
+					dev_info(
+						dctrl->dev,
+						"setting dpu tlb address from [%x] to [%x]\n",
+						dctrl->tlba, tlba);
 					dctrl->tlba = tlba;
 					dctrl->dmn.dev = dctrl->dev;
 					dctrl->dmn.data = dctrl;
@@ -1692,25 +1840,39 @@ static int dpu_comp_layerdesc_setup(struct dpu_ctrl *dctrl, struct comp_setup_in
 			}
 #endif
 
-			start_addr += lay_cfg[j].src_crop_y * _stride_in_bytes(lay_cfg[j].stride, lay_cfg[j].format)
-			              + lay_cfg[j].src_crop_x * _format_depth_in_bytes(lay_cfg[j].format);
+			start_addr +=
+				lay_cfg[j].src_crop_y *
+					_stride_in_bytes(lay_cfg[j].stride,
+							 lay_cfg[j].format) +
+				lay_cfg[j].src_crop_x *
+					_format_depth_in_bytes(
+						lay_cfg[j].format);
 
-			start_uvaddr += lay_cfg[j].src_crop_y / 2 * _stride_in_bytes(lay_cfg[j].uv_stride, lay_cfg[j].format)
-			                + lay_cfg[j].src_crop_x * _format_depth_in_bytes(lay_cfg[j].format);
+			start_uvaddr +=
+				lay_cfg[j].src_crop_y / 2 *
+					_stride_in_bytes(lay_cfg[j].uv_stride,
+							 lay_cfg[j].format) +
+				lay_cfg[j].src_crop_x *
+					_format_depth_in_bytes(
+						lay_cfg[j].format);
 
-			dctrl->layerdesc[next_frame][j]->LayerBufferAddr                = start_addr;
-			dctrl->layerdesc[next_frame][j]->UVBufferAddr                   = start_uvaddr;
-			dctrl->layerdesc[next_frame][j]->UVStride                   = lay_cfg[j].uv_stride;
+			dctrl->layerdesc[next_frame][j]->LayerBufferAddr =
+				start_addr;
+			dctrl->layerdesc[next_frame][j]->UVBufferAddr =
+				start_uvaddr;
+			dctrl->layerdesc[next_frame][j]->UVStride =
+				lay_cfg[j].uv_stride;
 		}
 	}
 
 	return 0;
 }
 
-int dpu_ctrl_comp_setup(struct dpu_ctrl *dctrl, struct comp_setup_info *comp_info)
+int dpu_ctrl_comp_setup(struct dpu_ctrl *dctrl,
+			struct comp_setup_info *comp_info)
 {
 	struct ingenicfb_frm_cfg *frm_cfg = &comp_info->frm_cfg;
-	struct wback_cfg *wback_info    = &frm_cfg->wback_info;
+	struct wback_cfg *wback_info = &frm_cfg->wback_info;
 	struct fb_videomode *mode = dctrl->active_video_mode;
 	int ret = 0;
 
@@ -1722,12 +1884,12 @@ int dpu_ctrl_comp_setup(struct dpu_ctrl *dctrl, struct comp_setup_info *comp_inf
 		frm_cfg->width = mode->xres;
 		frm_cfg->height = mode->yres;
 #else
-		if (dctrl->rot_cfg.rot_angle != 0) {
+		if (dctrl->rot_cfg.rot_angle != 0)
 			comp_info->out_mode = COMP_WRITE_BACK;
-		} else {
+		else
 			comp_info->out_mode = COMP_DIRECT_OUT;
-		}
-		if (dctrl->rot_cfg.rot_angle == 90 || dctrl->rot_cfg.rot_angle == 270) {
+		if (dctrl->rot_cfg.rot_angle == 90 ||
+		    dctrl->rot_cfg.rot_angle == 270) {
 			frm_cfg->width = mode->yres;
 			frm_cfg->height = mode->xres;
 		} else {
@@ -1764,9 +1926,10 @@ int dpu_ctrl_comp_setup(struct dpu_ctrl *dctrl, struct comp_setup_info *comp_inf
 }
 
 static inline long timeval_sub_to_us(struct timespec64 lhs,
-                                     struct timespec64 rhs)
+				     struct timespec64 rhs)
 {
 	long sec, nsec;
+
 	sec = lhs.tv_sec - rhs.tv_sec;
 	nsec = lhs.tv_nsec - rhs.tv_nsec;
 
@@ -1791,8 +1954,9 @@ static int dpu_ctrl_comp_start_block(struct dpu_ctrl *dctrl)
 	ktime_get_real_ts64(&time_start);
 
 	reg_write(dctrl, DC_FRM_CFG_CTRL, DC_FRM_START);
-	dctrl->comp_stopped = 0;    //
-	ret = wait_event_interruptible_timeout(dctrl->wq, dctrl->wback_end == 1, msecs_to_jiffies(3000));
+	dctrl->comp_stopped = 0; //
+	ret = wait_event_interruptible_timeout(dctrl->wq, dctrl->wback_end == 1,
+					       msecs_to_jiffies(3000));
 	if (ret == 0) {
 		dev_err(dctrl->dev, "wait for wback timeout!\n");
 		return -ETIMEDOUT;
@@ -1832,26 +1996,25 @@ static void dctrl_flush_cache(struct dpu_ctrl *dctrl)
 
 	/* TODO:
 	 * 如果使用的是tlb方式，则每次在更新描述符时，需要flush cache, 保证dpu取道的是正确的数据.
-	 * */
+	 */
 
 	for (i = 0; i < DPU_SUPPORT_MAX_LAYERS; i++) {
 		unsigned int size = 0;
 		unsigned int uv_size = 0;
 
-		if ((!lay_cfg[i].lay_en) || (!lay_cfg[i].tlb_en)) {
+		if ((!lay_cfg[i].lay_en) || (!lay_cfg[i].tlb_en))
 			continue;
-		}
 
-		size = _stride_in_bytes(lay_cfg[i].stride, lay_cfg[i].format) * lay_cfg[i].source_h;
-		uv_size = _stride_in_bytes(lay_cfg[i].uv_stride, lay_cfg[i].format) * lay_cfg[i].source_h / 2;
+		size = _stride_in_bytes(lay_cfg[i].stride, lay_cfg[i].format) *
+		       lay_cfg[i].source_h;
+		uv_size = _stride_in_bytes(lay_cfg[i].uv_stride,
+					   lay_cfg[i].format) *
+			  lay_cfg[i].source_h / 2;
 
-		if (lay_cfg[i].addr[0]) {
+		if (lay_cfg[i].addr[0])
 			dma_cache_wback_inv(lay_cfg[i].addr[0], size);
-		}
-		if (lay_cfg[i].uv_addr[0] && uv_size) {
+		if (lay_cfg[i].uv_addr[0] && uv_size)
 			dma_cache_wback_inv(lay_cfg[i].addr[0], uv_size);
-		}
-
 	}
 }
 #endif
@@ -1873,32 +2036,41 @@ int dpu_ctrl_comp_start(struct dpu_ctrl *dctrl, int block)
 		curr_frame_addr = reg_read(dctrl, DC_FRM_CFG_ADDR);
 		curr_frame_site = reg_read(dctrl, DC_FRM_CHAIN_SITE);
 		if (curr_frame_addr != curr_frame_site) {
-			dev_err(dctrl->dev, "--------error, framedesc overflow!!!curr_frame_addr: %x , curr_frame_site: %x\n", curr_frame_addr, curr_frame_site);
+			dev_err(dctrl->dev,
+				"--------error, framedesc overflow!!!curr_frame_addr: %x , curr_frame_site: %x\n",
+				curr_frame_addr, curr_frame_site);
 		}
 	}
 
 	/*comp_next_frame, 等待硬件更新的buffer.*/
-	dctrl->comp_last_framedesc = dctrl->framedesc_phys[dctrl->comp_next_frame];
+	dctrl->comp_last_framedesc =
+		dctrl->framedesc_phys[dctrl->comp_next_frame];
 	dctrl->comp_last_frame = dctrl->comp_next_frame;
 
-	reg_write(dctrl, DC_FRM_CFG_ADDR, dctrl->framedesc_phys[dctrl->comp_next_frame]);
+	reg_write(dctrl, DC_FRM_CFG_ADDR,
+		  dctrl->framedesc_phys[dctrl->comp_next_frame]);
 	/*等待上一帧描述符确实被硬件读取，才继续更新下一帧描述符.*/
 
 	if (!dctrl->comp_stopped) {
-		ret = wait_event_interruptible_timeout(dctrl->wq,
-		                                       (dctrl->comp_hw_framedesc == dctrl->comp_last_framedesc), msecs_to_jiffies(400)); //40ms 25FPS 理论上肯定能够更新完成描述符.
+		ret = wait_event_interruptible_timeout(
+			dctrl->wq,
+			(dctrl->comp_hw_framedesc ==
+			 dctrl->comp_last_framedesc),
+			msecs_to_jiffies(
+				400)); //40ms 25FPS 理论上肯定能够更新完成描述符.
 
 #ifdef CONFIG_MMU_NOTIFIER
 		if (ret == 0) {
 			dctrl_tlb_invalidate_ch(dctrl, DC_ALL_INVLD);
-			dev_err(dctrl->dev, "wait for dpu update comp framdesc timed out, dctrl->comp_hw_framedesc: %x, dctrl->comp_last_framedesc: %x\n",
-			        dctrl->comp_hw_framedesc, dctrl->comp_last_framedesc);
+			dev_err(dctrl->dev,
+				"wait for dpu update comp framdesc timed out, dctrl->comp_hw_framedesc: %x, dctrl->comp_last_framedesc: %x\n",
+				dctrl->comp_hw_framedesc,
+				dctrl->comp_last_framedesc);
 		} else {
 #if 0
 			dev_err(dctrl->dev, "last_frame: %d dctrl->comp_hw_framedesc: %x, dctrl->comp_last_framedesc: %x, LayerBufferAddr: %x\n",
-			        dctrl->comp_last_frame, dctrl->comp_hw_framedesc, dctrl->comp_last_framedesc, dctrl->layerdesc[dctrl->comp_last_frame][2]->LayerBufferAddr);
+				dctrl->comp_last_frame, dctrl->comp_hw_framedesc, dctrl->comp_last_framedesc, dctrl->layerdesc[dctrl->comp_last_frame][2]->LayerBufferAddr);
 #endif
-
 		}
 #endif
 	}
@@ -1911,11 +2083,11 @@ int dpu_ctrl_comp_start(struct dpu_ctrl *dctrl, int block)
 	dctrl->comp_fps++;
 
 	/*切换到comp 之前，先停止rdma.*/
-	if ((comp_info->out_mode == COMP_DIRECT_OUT) && (dctrl->chan == DATA_CH_RDMA)) {
+	if ((comp_info->out_mode == COMP_DIRECT_OUT) &&
+	    (dctrl->chan == DATA_CH_RDMA)) {
 		/*stop rdma ??*/
-		if (reg_read(dctrl, DC_ST) & DC_SRD_WORKING) {
+		if (reg_read(dctrl, DC_ST) & DC_SRD_WORKING)
 			dpu_ctrl_rdma_stop(dctrl, GEN_STOP);
-		}
 	}
 
 	/* 只有当comp停止的时候，才需要重新启动合成.
@@ -1923,16 +2095,15 @@ int dpu_ctrl_comp_start(struct dpu_ctrl *dctrl, int block)
 	 * 启动一次之后, comp_stopped = 0.
 	 *
 	 * 当处于不直通的时候
-	 * */
-	if (block && comp_info->out_mode == COMP_WRITE_BACK) {
+	 */
+	if (block && comp_info->out_mode == COMP_WRITE_BACK)
 		ret = dpu_ctrl_comp_start_block(dctrl);
-	} else {
+	else
 		ret = dpu_ctrl_comp_start_nonblock(dctrl);
-	}
 
 	/* 切换显示数据通路到composer */
-	if ((comp_info->out_mode == COMP_DIRECT_OUT) && (dctrl->chan == DATA_CH_RDMA)) {
-
+	if ((comp_info->out_mode == COMP_DIRECT_OUT) &&
+	    (dctrl->chan == DATA_CH_RDMA)) {
 		com_cfg = reg_read(dctrl, DC_COM_CONFIG);
 		com_cfg &= ~DC_OUT_SEL_MASK;
 
@@ -1947,7 +2118,8 @@ int dpu_ctrl_comp_start(struct dpu_ctrl *dctrl, int block)
 		com_cfg &= ~DC_OUT_SEL;
 		reg_write(dctrl, DC_COM_CONFIG, com_cfg);
 	}
-	if ((comp_info->out_mode == COMP_DIRECT_OUT) && (dctrl->rot_cfg.rot_angle == 0)) {
+	if ((comp_info->out_mode == COMP_DIRECT_OUT) &&
+	    (dctrl->rot_cfg.rot_angle == 0)) {
 		com_cfg = reg_read(dctrl, DC_COM_CONFIG);
 		com_cfg &= ~DC_OUT_SEL_MASK;
 
@@ -1966,9 +2138,8 @@ int dpu_ctrl_comp_stop(struct dpu_ctrl *dctrl, enum stop_mode mode)
 	int ret = 0;
 	int i = 0;
 
-	if (!dctrl->support_comp) {
+	if (!dctrl->support_comp)
 		return 0;
-	}
 	for (i = 0; i < DPU_COMP_MAX_FRAMEDESC; i++) {
 		/*当comp stop时，将描述符的LayCfgEn 都设置为0, 防止TLB没有初始化时出错.*/
 		framedesc[i]->LayCfgEn.d32 = 0;
@@ -1982,9 +2153,11 @@ int dpu_ctrl_comp_stop(struct dpu_ctrl *dctrl, enum stop_mode mode)
 		dctrl->comp_stopped = 0;
 		reg_write(dctrl, DC_CTRL, DC_GEN_STP_CMP);
 		ret = wait_event_interruptible_timeout(dctrl->wq,
-		                                       dctrl->comp_stopped == 1, msecs_to_jiffies(3000));
+						       dctrl->comp_stopped == 1,
+						       msecs_to_jiffies(3000));
 		if (ret == 0) {
-			dev_err(dctrl->dev, "dpu composer gen stop timeout!!!\n");
+			dev_err(dctrl->dev,
+				"dpu composer gen stop timeout!!!\n");
 		}
 	}
 #ifdef CONFIG_MMU_NOTIFIER
@@ -1997,7 +2170,7 @@ int dpu_ctrl_comp_stop(struct dpu_ctrl *dctrl, enum stop_mode mode)
 
 /* 1. slcd/tft 接口初始化.
  * 2. 设置pixclk.
- * */
+ */
 int dpu_ctrl_setup(struct dpu_ctrl *dctrl)
 {
 	struct lcd_panel *panel = dctrl->panel;
@@ -2010,34 +2183,36 @@ int dpu_ctrl_setup(struct dpu_ctrl *dctrl)
 	reg_write(dctrl, DC_CLR_ST, 0x01FFFFFE);
 
 	switch (panel->lcd_type) {
-		case LCD_TYPE_TFT:
-		case LCD_TYPE_LVDS_JEIDA:
-		case LCD_TYPE_LVDS_VESA:
-			ingenicfb_tft_set_par(dctrl);
-			break;
-		case LCD_TYPE_MIPI_TFT:
-			ingenicfb_tft_set_par(dctrl);
-			dctrl->dsi->master_ops->mode_cfg(dctrl->dsi, 1);
-			break;
-		case LCD_TYPE_SLCD:
-			ingenicfb_slcd_set_par(dctrl);
-			break;
-		case LCD_TYPE_MIPI_SLCD:
-			ingenicfb_slcd_set_par(dctrl);
-			dctrl->dsi->master_ops->mode_cfg(dctrl->dsi, 0);
-			break;
+	case LCD_TYPE_TFT:
+	case LCD_TYPE_LVDS_JEIDA:
+	case LCD_TYPE_LVDS_VESA:
+		ingenicfb_tft_set_par(dctrl);
+		break;
+	case LCD_TYPE_MIPI_TFT:
+		ingenicfb_tft_set_par(dctrl);
+		dctrl->dsi->master_ops->mode_cfg(dctrl->dsi, 1);
+		break;
+	case LCD_TYPE_SLCD:
+		ingenicfb_slcd_set_par(dctrl);
+		break;
+	case LCD_TYPE_MIPI_SLCD:
+		ingenicfb_slcd_set_par(dctrl);
+		dctrl->dsi->master_ops->mode_cfg(dctrl->dsi, 0);
+		break;
 	}
 
 	/*       disp end      gen_stop    tft_under    frm_start    frm_end     wback over  GEN_STOP_SRD*/
 	//  intc = DC_EOD_MSK | DC_SDA_MSK | DC_UOT_MSK | DC_SOC_MSK | DC_EOF_MSK | DC_OOW_MSK | DC_SSA_MSK;
-	intc = DC_EOD_MSK | DC_SDA_MSK | DC_UOT_MSK | DC_SOC_MSK | DC_OOW_MSK | DC_EOW_MSK | DC_SOS_MSK | DC_STOP_SRD_ACK;
+	intc = DC_EOD_MSK | DC_SDA_MSK | DC_UOT_MSK | DC_SOC_MSK | DC_OOW_MSK |
+	       DC_EOW_MSK | DC_SOS_MSK | DC_STOP_SRD_ACK;
 	reg_write(dctrl, DC_INTC, intc);
 #ifdef CONFIG_MMU_NOTIFIER
 	/* tlb init disabled. */
 	dctrl_tlb_configure(dctrl);
 #endif
 #ifdef CONFIG_SOC_X2600
-	if (panel->lcd_type == LCD_TYPE_LVDS_JEIDA || panel->lcd_type == LCD_TYPE_LVDS_VESA) {
+	if (panel->lcd_type == LCD_TYPE_LVDS_JEIDA ||
+	    panel->lcd_type == LCD_TYPE_LVDS_VESA) {
 		lvds_rx_enable(dctrl->dsi);
 	}
 #endif
@@ -2072,13 +2247,14 @@ static int dpu_ctrl_alloc_rdma_desc(struct dpu_ctrl *dctrl)
 
 	for (i = 0; i < CONFIG_FB_INGENIC_NR_FRAMES * 2; i++) {
 		dctrl->sreadesc[i] =
-		    (struct ingenicfb_sreadesc *)(addr + i * size);
+			(struct ingenicfb_sreadesc *)(addr + i * size);
 		dctrl->sreadesc_phys[i] = addr_phy + i * size;
 	}
 
 	dctrl->sreadesc_size = alloc_size;
 
-	dev_info(dctrl->dev, "rdma_desc @ %p size: %d\n", dctrl->sreadesc[0], dctrl->sreadesc_size);
+	dev_info(dctrl->dev, "rdma_desc @ %p size: %d\n", dctrl->sreadesc[0],
+		 dctrl->sreadesc_size);
 
 	return 0;
 }
@@ -2097,7 +2273,7 @@ static int dpu_ctrl_release_rdma_desc(struct dpu_ctrl *dctrl)
  * dpu控制器所拥有的描述符是固定的，当启动时，每个描述的内容需要由外部填充.
  * 例如:
  *  1. 当用户调用composer进行合成时，可以先修改上层的内容，最后再反馈到实际的buffer.
- * */
+ */
 static int dpu_ctrl_alloc_comp_desc(struct dpu_ctrl *dctrl)
 {
 	unsigned int size = 0;
@@ -2126,7 +2302,7 @@ static int dpu_ctrl_alloc_comp_desc(struct dpu_ctrl *dctrl)
 
 	for (i = 0; i < DPU_COMP_MAX_FRAMEDESC; i++) {
 		dctrl->framedesc[i] =
-		    (struct ingenicfb_framedesc *)(addr + i * size);
+			(struct ingenicfb_framedesc *)(addr + i * size);
 		dctrl->framedesc_phys[i] = addr_phy + i * size;
 	}
 	dctrl->framedesc_size = alloc_size;
@@ -2147,10 +2323,13 @@ static int dpu_ctrl_alloc_comp_desc(struct dpu_ctrl *dctrl)
 	}
 	for (i = 0; i < DPU_COMP_MAX_FRAMEDESC; i++) {
 		for (j = 0; j < DPU_SUPPORT_MAX_LAYERS; j++) {
-			dctrl->layerdesc[i][j] = (struct ingenicfb_layerdesc *)
-			                         (addr + j * size + i * size * DPU_SUPPORT_MAX_LAYERS);
+			dctrl->layerdesc[i][j] =
+				(struct ingenicfb_layerdesc
+					 *)(addr + j * size +
+					    i * size * DPU_SUPPORT_MAX_LAYERS);
 			dctrl->layerdesc_phys[i][j] =
-			    addr_phy + j * size + i * size * DPU_SUPPORT_MAX_LAYERS;
+				addr_phy + j * size +
+				i * size * DPU_SUPPORT_MAX_LAYERS;
 		}
 	}
 	dctrl->layerdesc_size = alloc_size;
@@ -2158,8 +2337,10 @@ static int dpu_ctrl_alloc_comp_desc(struct dpu_ctrl *dctrl)
 	dctrl->comp_stopped = 1;
 	dctrl->srd_stopped = 0;
 
-	dev_info(dctrl->dev, "composer framedesc @ %p size %d\n", dctrl->framedesc[0], dctrl->framedesc_size);
-	dev_info(dctrl->dev, "composer layerdesc @ %p size %d\n", dctrl->layerdesc[0][0], dctrl->layerdesc_size);
+	dev_info(dctrl->dev, "composer framedesc @ %p size %d\n",
+		 dctrl->framedesc[0], dctrl->framedesc_size);
+	dev_info(dctrl->dev, "composer layerdesc @ %p size %d\n",
+		 dctrl->layerdesc[0][0], dctrl->layerdesc_size);
 	return ret;
 
 err_layer_desc:
@@ -2170,13 +2351,11 @@ err_layer_desc:
 static int dpu_ctrl_release_comp_desc(struct dpu_ctrl *dctrl)
 {
 #if 0
-	if (dctrl->framedesc_size) {
+	if (dctrl->framedesc_size)
 		dma_free_coherent(dctrl->dev, dctrl->framedesc_size, dctrl->framedesc[0], dctrl->framedesc_phys[0]);
-	}
 
-	if (dctrl->layerdesc_size) {
+	if (dctrl->layerdesc_size)
 		dma_free_coherent(dctrl->dev, dctrl->layerdesc_size, dctrl->layerdesc[0][0], dctrl->layerdesc_phys[0][0]);
-	}
 #endif
 	return 0;
 }
@@ -2186,11 +2365,10 @@ int dpu_ctrl_try_rdma_release(struct dpu_ctrl *dctrl)
 	unsigned int stat = reg_read(dctrl, DC_ST);
 	int ret = 0;
 	/*如果当前rdma没有使用，可以尝试释放rdma申请的dma描述符资源，成功返回0.*/
-	if ((dctrl->srd_stopped == 1) || !(stat & DC_SRD_WORKING)) {
+	if ((dctrl->srd_stopped == 1) || !(stat & DC_SRD_WORKING))
 		dpu_ctrl_release_rdma_desc(dctrl);
-	} else {
+	else
 		ret = -EBUSY;
-	}
 
 	return ret;
 }
@@ -2198,7 +2376,7 @@ int dpu_ctrl_try_rdma_release(struct dpu_ctrl *dctrl)
 /*
  *  初始化LCD相关数据结构资源. 与具体硬件的操作无关.
  *
- * */
+ */
 int dpu_ctrl_init(struct dpu_ctrl *dctrl, struct lcd_panel *panel)
 {
 	int ret = 0;
@@ -2228,7 +2406,7 @@ int dpu_ctrl_init(struct dpu_ctrl *dctrl, struct lcd_panel *panel)
 	dctrl->base = of_iomap(dctrl->dev->of_node, 0);
 	if (!dctrl->base) {
 		dev_err(dctrl->dev,
-		        "Failed to ioremap register memory region\n");
+			"Failed to ioremap register memory region\n");
 		ret = -EBUSY;
 		goto err_put_clk;
 	}
@@ -2236,7 +2414,7 @@ int dpu_ctrl_init(struct dpu_ctrl *dctrl, struct lcd_panel *panel)
 	dctrl->irq = platform_get_irq(dctrl->pdev, 0);
 	sprintf(dctrl->irq_name, "lcdc%d", dctrl->pdev->id);
 	if (devm_request_irq(dctrl->dev, dctrl->irq, dpu_ctrl_irq_handler, 0,
-	                     dctrl->irq_name, dctrl)) {
+			     dctrl->irq_name, dctrl)) {
 		dev_err(dctrl->dev, "request irq failed\n");
 		ret = -EINVAL;
 		goto err_irq_req;
@@ -2244,41 +2422,43 @@ int dpu_ctrl_init(struct dpu_ctrl *dctrl, struct lcd_panel *panel)
 
 	dctrl->panel = panel;
 	dctrl->lcd_type = panel->lcd_type;
-	if (panel->lcd_type == LCD_TYPE_LVDS_JEIDA || panel->lcd_type == LCD_TYPE_LVDS_VESA) {
+	if (panel->lcd_type == LCD_TYPE_LVDS_JEIDA ||
+	    panel->lcd_type == LCD_TYPE_LVDS_VESA) {
 		ingenic_set_lvds_display_clk(dctrl);
 	} else {
-		ingenic_set_pixclk(dctrl, PICOS2KHZ(dctrl->active_video_mode->pixclock));
+		ingenic_set_pixclk(
+			dctrl, PICOS2KHZ(dctrl->active_video_mode->pixclock));
 	}
 
 	clk_prepare_enable(dctrl->clk);
 	clk_prepare_enable(dctrl->pclk);
 
 	ret = dpu_ctrl_alloc_rdma_desc(dctrl);
-	if (ret < 0) {
+	if (ret < 0)
 		goto err_rdma_desc;
-	}
 
 	if (dctrl->support_comp) {
 		ret = dpu_ctrl_alloc_comp_desc(dctrl);
-		if (ret < 0) {
+		if (ret < 0)
 			goto err_comp_desc;
-		}
 	}
 
 	init_waitqueue_head(&dctrl->wq);
 
-	dpu_ctrl_rdma_stop(dctrl, QCK_STOP);//关闭rdma
-	dpu_ctrl_comp_stop(dctrl, QCK_STOP);//关闭composer
+	dpu_ctrl_rdma_stop(dctrl, QCK_STOP); //关闭rdma
+	dpu_ctrl_comp_stop(dctrl, QCK_STOP); //关闭composer
 	/*DSI 初始化会依赖pixclk.所以要先设置pixclk.**/
-	if (panel->lcd_type == LCD_TYPE_MIPI_SLCD || panel->lcd_type == LCD_TYPE_MIPI_TFT) {
+	if (panel->lcd_type == LCD_TYPE_MIPI_SLCD ||
+	    panel->lcd_type == LCD_TYPE_MIPI_TFT) {
 #ifdef CONFIG_SOC_X2600
 		dctrl->dsi_irq = platform_get_irq(dctrl->pdev, 2);
 #else
 		dctrl->dsi_irq = platform_get_irq(dctrl->pdev, 1);
 #endif
 		sprintf(dctrl->dsi_irq_name, "dsi-irq");
-		if (devm_request_irq(dctrl->dev, dctrl->dsi_irq, dsi_irq_handler, 0,
-		                     dctrl->dsi_irq_name, dctrl)) {
+		if (devm_request_irq(dctrl->dev, dctrl->dsi_irq,
+				     dsi_irq_handler, 0, dctrl->dsi_irq_name,
+				     dctrl)) {
 			dev_err(dctrl->dev, "request dsi irq failed\n");
 			ret = -EINVAL;
 			goto err_irq_req;
@@ -2291,7 +2471,8 @@ int dpu_ctrl_init(struct dpu_ctrl *dctrl, struct lcd_panel *panel)
 			goto err_iounmap;
 		}
 		mipi_dsi_sysfs_init(dctrl);
-	} else if (panel->lcd_type == LCD_TYPE_LVDS_JEIDA || panel->lcd_type == LCD_TYPE_LVDS_VESA) {
+	} else if (panel->lcd_type == LCD_TYPE_LVDS_JEIDA ||
+		   panel->lcd_type == LCD_TYPE_LVDS_VESA) {
 		dctrl->dsi = jz_lvds_init(panel->dsi_pdata, panel->lcd_type);
 		if (!dctrl->dsi) {
 			ret = -EINVAL;
@@ -2330,7 +2511,8 @@ void dpu_ctrl_exit(struct dpu_ctrl *dctrl)
 	dpu_ctrl_release_rdma_desc(dctrl);
 	dpu_ctrl_release_comp_desc(dctrl);
 
-	if (dctrl->lcd_type == LCD_TYPE_MIPI_SLCD || dctrl->lcd_type == LCD_TYPE_MIPI_TFT) {
+	if (dctrl->lcd_type == LCD_TYPE_MIPI_SLCD ||
+	    dctrl->lcd_type == LCD_TYPE_MIPI_TFT) {
 		jzdsi_remove(dctrl->dsi);
 		mipi_dsi_sysfs_exit(dctrl);
 	}
@@ -2344,17 +2526,20 @@ void dpu_ctrl_exit(struct dpu_ctrl *dctrl)
 int dpu_ctrl_suspend(struct dpu_ctrl *dctrl)
 {
 	int ret = 0;
-	if (dctrl->panel->lcd_type == LCD_TYPE_MIPI_SLCD || dctrl->panel->lcd_type == LCD_TYPE_MIPI_TFT) {
-		dctrl->dsi->master_ops->set_blank_mode(dctrl->dsi, FB_BLANK_POWERDOWN);
+
+	if (dctrl->panel->lcd_type == LCD_TYPE_MIPI_SLCD ||
+	    dctrl->panel->lcd_type == LCD_TYPE_MIPI_TFT) {
+		dctrl->dsi->master_ops->set_blank_mode(dctrl->dsi,
+						       FB_BLANK_POWERDOWN);
 	}
 	//TODO: Lock??
 	if (dctrl->chan == DATA_CH_RDMA) {
 		if (dctrl->comp_info.out_mode == COMP_WRITE_BACK) {
-			ret = wait_event_interruptible_timeout(dctrl->wq,
-			                                       dctrl->comp_stopped == 1, msecs_to_jiffies(3000));
-			if (ret == 0) {
+			ret = wait_event_interruptible_timeout(
+				dctrl->wq, dctrl->comp_stopped == 1,
+				msecs_to_jiffies(3000));
+			if (ret == 0)
 				dev_err(dctrl->dev, "dpu suspend timeout!!!\n");
-			}
 		}
 		dpu_ctrl_rdma_stop(dctrl, QCK_STOP);
 	} else {
@@ -2373,9 +2558,11 @@ int dpu_ctrl_resume(struct dpu_ctrl *dctrl)
 	clk_prepare_enable(dctrl->clk);
 
 	/*!! dpu must not enabled before dsi UNBLANK.*/
-	if ((dctrl->panel->lcd_type == LCD_TYPE_MIPI_SLCD || dctrl->panel->lcd_type == LCD_TYPE_MIPI_TFT)
-	    && dctrl->panel->cur_active_videomode < dctrl->panel->num_modes) {
-		dctrl->dsi->master_ops->set_blank_mode(dctrl->dsi, FB_BLANK_UNBLANK);
+	if ((dctrl->panel->lcd_type == LCD_TYPE_MIPI_SLCD ||
+	     dctrl->panel->lcd_type == LCD_TYPE_MIPI_TFT) &&
+	    dctrl->panel->cur_active_videomode < dctrl->panel->num_modes) {
+		dctrl->dsi->master_ops->set_blank_mode(dctrl->dsi,
+						       FB_BLANK_UNBLANK);
 	}
 
 	dpu_ctrl_rdma_stop(dctrl, QCK_STOP);
@@ -2399,10 +2586,10 @@ static void ingenic_dsi_worker(struct work_struct *work)
 {
 	struct dpu_ctrl *dctrl = container_of(work, struct dpu_ctrl, dsi_work);
 	struct dsi_device *dsi = dctrl->dsi;
+
 	if (atomic_read(&dsi->need_recovery)) {
 		dpu_ctrl_suspend(dctrl);
 		dpu_ctrl_resume(dctrl);
 		atomic_set(&dsi->need_recovery, 0);
 	}
 }
-

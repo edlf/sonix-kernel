@@ -157,14 +157,14 @@ static int __init early_init_dt_reserve_memory(phys_addr_t base,
 	return memblock_reserve(base, size);
 }
 
-/*
- * __reserved_mem_reserve_reg() - reserve all memory described in 'reg' property
- */
 __weak unsigned int __init arch_get_ddr_size(void)
 {
 	return 0;
 }
 
+/*
+ * __reserved_mem_reserve_reg() - reserve all memory described in 'reg' property
+ */
 static int __init __reserved_mem_reserve_reg(unsigned long node,
 					     const char *uname)
 {
@@ -176,7 +176,10 @@ static int __init __reserved_mem_reserve_reg(unsigned long node,
 
 	prop = NULL;
 	{
-		/* Ingenic: "reg-<N>M" by DDR size (reserved memory only in the low 256M), else "reg" */
+		/*
+		 * Ingenic: "reg-<N>M" by DDR size (reserved memory only in
+		 * the low 256M), else "reg"
+		 */
 		char reg_name[16];
 		unsigned int ddr_size = min(arch_get_ddr_size(), 256u);
 

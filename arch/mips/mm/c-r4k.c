@@ -1510,7 +1510,6 @@ static void loongson3_sc_init(void)
 
 
 extern int mips_sc_init(void);
-extern int ingenic_sc_init(void);
 
 static void setup_scache(void)
 {

@@ -19,6 +19,7 @@
 /*#include <linux/bt-rfkill.h>*/
 #include <linux/delay.h>
 #include <linux/regulator/consumer.h>
+#include <ingenic-mmc.h>
 
 #define DEV_NAME        "bt_power"
 
@@ -45,9 +46,6 @@ static DEFINE_MUTEX(bt_power_lock);
 #if defined CONFIG_KP_AXP
 	static struct regulator *bt_regulator = NULL;
 #endif
-
-extern void rtc32k_enable(void);
-extern void rtc32k_disable(void);
 
 /* For compile only, remove later */
 #define RFKILL_STATE_SOFT_BLOCKED   0

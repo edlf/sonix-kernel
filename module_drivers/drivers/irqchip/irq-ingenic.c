@@ -34,41 +34,42 @@
 #include <asm/irq.h>
 
 static void __iomem *intc_base;
-static unsigned ingenic_num_chips;
+static unsigned int ingenic_num_chips;
 
-#define TRACE_IRQ        1
-#define PART_OFF    0x20
+#define TRACE_IRQ 1
+#define PART_OFF 0x20
 
-#define ISR_OFF     (0x00)
-#define IMR_OFF     (0x04)
-#define IMSR_OFF    (0x08)
-#define IMCR_OFF    (0x0c)
-#define IPR_OFF     (0x10)
+#define ISR_OFF (0x00)
+#define IMR_OFF (0x04)
+#define IMSR_OFF (0x08)
+#define IMCR_OFF (0x0c)
+#define IPR_OFF (0x10)
 
-#define DSR0_OFF    (0x34)
-#define DMR0_OFF    (0x38)
-#define DPR0_OFF    (0x3c)
-#define DSR1_OFF    (0x40)
-#define DMR1_OFF    (0x44)
-#define DPR1_OFF    (0x48)
+#define DSR0_OFF (0x34)
+#define DMR0_OFF (0x38)
+#define DPR0_OFF (0x3c)
+#define DSR1_OFF (0x40)
+#define DMR1_OFF (0x44)
+#define DPR1_OFF (0x48)
 
 static irqreturn_t ingenic_cascade(int irq, void *data)
 {
 	uint32_t irq_reg;
-	unsigned i;
+	unsigned int i;
 
 	for (i = 0; i < ingenic_num_chips; i++) {
 		irq_reg = readl(intc_base + (i * PART_OFF) + IPR_OFF);
-		if (!irq_reg) {
+		if (!irq_reg)
 			continue;
-		}
-		generic_handle_irq(__fls(irq_reg) + (i * 32) + XBURST_SOC_IRQ_BASE);
+		generic_handle_irq(__fls(irq_reg) + (i * 32) +
+				   XBURST_SOC_IRQ_BASE);
 	}
 
 	return IRQ_HANDLED;
 }
 
-static void ingenic_irq_pm_set_mask(struct irq_chip_generic *gc, uint32_t unmask)
+static void ingenic_irq_pm_set_mask(struct irq_chip_generic *gc,
+				    uint32_t unmask)
 {
 	struct irq_chip_regs *regs = &gc->chip_types->regs;
 
@@ -76,54 +77,55 @@ static void ingenic_irq_pm_set_mask(struct irq_chip_generic *gc, uint32_t unmask
 	writel(~unmask, gc->reg_base + regs->disable);
 }
 
-void ingenic_irq_suspend(struct irq_data *data)
+static void ingenic_irq_suspend(struct irq_data *data)
 {
 	struct irq_chip_generic *gc = irq_data_get_irq_chip_data(data);
+
 	ingenic_irq_pm_set_mask(gc, gc->wake_active);
 }
 
-void ingenic_irq_resume(struct irq_data *data)
+static void ingenic_irq_resume(struct irq_data *data)
 {
 	struct irq_chip_generic *gc = irq_data_get_irq_chip_data(data);
+
 	ingenic_irq_pm_set_mask(gc, gc->mask_cache);
 }
 
-static int __init ingenic_intc_of_init(struct device_node *node, unsigned num_chips)
+static int __init ingenic_intc_of_init(struct device_node *node,
+				       unsigned int num_chips)
 {
 	struct irq_chip_generic *gc;
 	struct irq_chip_type *ct;
 	struct irq_domain *domain;
 	struct resource res;
 	int ret, parent_irq;
-	unsigned i;
+	unsigned int i;
 
 	parent_irq = irq_of_parse_and_map(node, 0);
-	if (!parent_irq) {
+	if (!parent_irq)
 		return -EINVAL;
-	}
 
 	ret = of_address_to_resource(node, 0, &res);
-	if (ret < 0) {
+	if (ret < 0)
 		return ret;
-	}
 
 	ingenic_num_chips = num_chips;
-	intc_base = ioremap(res.start,
-	                    ((num_chips - 1) * PART_OFF) + 0x14);
+	intc_base = ioremap(res.start, ((num_chips - 1) * PART_OFF) + 0x14);
 
-	domain = irq_domain_create_legacy(of_fwnode_handle(node), num_chips * 32, XBURST_SOC_IRQ_BASE, 0,
-	                               &irq_domain_simple_ops, NULL);
-	if (!domain) {
+	domain = irq_domain_create_legacy(of_fwnode_handle(node),
+					  num_chips * 32, XBURST_SOC_IRQ_BASE,
+					  0, &irq_domain_simple_ops, NULL);
+	if (!domain)
 		pr_warn("unable to register IRQ domain\n");
-	}
 
 	for (i = 0; i < num_chips; i++) {
 		/* Mask all irqs */
 		writel(0xffffffff, intc_base + (i * PART_OFF) + IMSR_OFF);
 
-		gc = irq_alloc_generic_chip("INTC", 1, XBURST_SOC_IRQ_BASE + (i * 32),
-		                            intc_base + (i * PART_OFF),
-		                            handle_level_irq);
+		gc = irq_alloc_generic_chip("INTC", 1,
+					    XBURST_SOC_IRQ_BASE + (i * 32),
+					    intc_base + (i * PART_OFF),
+					    handle_level_irq);
 		gc->wake_enabled = IRQ_MSK(32);
 		ct = gc->chip_types;
 		ct->regs.enable = IMCR_OFF;
@@ -135,9 +137,11 @@ static int __init ingenic_intc_of_init(struct device_node *node, unsigned num_ch
 		ct->chip.irq_suspend = ingenic_irq_suspend;
 		ct->chip.irq_resume = ingenic_irq_resume;
 #ifdef CONFIG_SPARSE_IRQ
-		irq_alloc_descs(gc->irq_base, -1, gc->num_ct, of_node_to_nid(domain->of_node));
+		irq_alloc_descs(gc->irq_base, -1, gc->num_ct,
+				of_node_to_nid(domain->of_node));
 #endif
-		irq_setup_generic_chip(gc, IRQ_MSK(32), 0, 0, IRQ_NOPROBE | IRQ_LEVEL);
+		irq_setup_generic_chip(gc, IRQ_MSK(32), 0, 0,
+				       IRQ_NOPROBE | IRQ_LEVEL);
 	}
 
 	/*
@@ -146,9 +150,9 @@ static int __init ingenic_intc_of_init(struct device_node *node, unsigned num_ch
 	 * can then never see a wakeup. The INTC lines themselves are still
 	 * disabled or armed for wakeup one by one.
 	 */
-	if (request_irq(parent_irq, ingenic_cascade, IRQF_NO_SUSPEND, "ingenic cascade interrupt", NULL)) {
+	if (request_irq(parent_irq, ingenic_cascade, IRQF_NO_SUSPEND,
+			"ingenic cascade interrupt", NULL))
 		pr_err("Failed to register ingenic cascade interrupt\n");
-	}
 
 	/* enable cpu interrupt mask */
 	set_c0_status(IE_IRQ0 | IE_IRQ1);
@@ -156,67 +160,66 @@ static int __init ingenic_intc_of_init(struct device_node *node, unsigned num_ch
 }
 
 static int __init ingenic_intc_init(struct device_node *node,
-                                    struct device_node *parent)
+				    struct device_node *parent)
 {
 	return ingenic_intc_of_init(node, INTC_CHIP_NUM);
 }
 IRQCHIP_DECLARE(ingenic_intc, "ingenic,ingenic-intc", ingenic_intc_init);
 
 #if 0
-/*************************************************************************
-if nand was config:
-    After cpu was woke up,the mcu should be handler
-those interruptions of GPIO0,so that it was convenient to read/write nand,
-the process of GPIO's interruption as follows
-    |----------------------------------|
-    |               GPIO           |
-    |                 |                |
-    |      |--****--INTC---------->|   |
-    |      |   MASK       UNMASK   |   |
-    |      CPU                    MCU  |
-    |                              |   |
-    |                         MAILEBOX |
-    |      | <---------------------|   |
-    |      |                           |
-    |    ingenicdma                         |
-    |      |                           |
-    |   soft intc                      |
-    |      |                           |
-    | handler func of intc             |
-    |__________________________________|
+/*
+ * if nand was config:
+ *     After cpu was woke up,the mcu should be handler
+ * those interruptions of GPIO0,so that it was convenient to read/write nand,
+ * the process of GPIO's interruption as follows
+ *     |----------------------------------|
+ *     |               GPIO           |
+ *     |                 |                |
+ *     |      |--****--INTC---------->|   |
+ *     |      |   MASK       UNMASK   |   |
+ *     |      CPU                    MCU  |
+ *     |                              |   |
+ *     |                         MAILEBOX |
+ *     |      | <---------------------|   |
+ *     |      |                           |
+ *     |    ingenicdma                         |
+ *     |      |                           |
+ *     |   soft intc                      |
+ *     |      |                           |
+ *     | handler func of intc             |
+ *     |__________________________________|
+ *
+ *     On the contraty, when cpu will go to sleep, the cpu should be handler
+ * GPIO0's interruptions, it was convenient to the next step, which is that cpu was
+ * woke up.
+ *                 GPIO
+ *                   |
+ *                |---------INTC-------->|
+ *                | unmask          mask |
+ *                CPU                   MCU
+ *                |
+ *                |
+ *          handler func of intc
+ */
 
-    On the contraty, when cpu will go to sleep, the cpu should be handler
-GPIO0's interruptions, it was convenient to the next step, which is that cpu was
-woke up.
-                GPIO
-                  |
-               |---------INTC-------->|
-               | unmask          mask |
-               CPU                   MCU
-               |
-               |
-         handler func of intc
-************************************************************************/
-
-#define IRQ_IS_GGPIO(irq)  (irq >= IRQ_GPIO0 && irq <= IRQ_GPIO_END)
+#define IRQ_IS_GGPIO(irq) (irq >= IRQ_GPIO0 && irq <= IRQ_GPIO_END)
 extern void mcu_gpio_register(unsigned int ggpio, unsigned int reg);
 extern void mcu_gpio_unregister(unsigned int ggpio);
 
-void ingenic_change_irq_destination(int irq, bool cpu_to_mcu, unsigned gpio_pending_reg)
+void ingenic_change_irq_destination(int irq, bool cpu_to_mcu, unsigned int gpio_pending_reg)
 {
 	int reg = 0;
+
 	if (WARN((irq < 0 || irq > 63),
-	         "irq %d not support switch between cpu and mcu\n",
-	         irq)) {
+		 "irq %d not support switch between cpu and mcu\n",
+		 irq))
 		return;
-	}
 
 	if (cpu_to_mcu) {
 		if (irq < 32) {
 			writel((1 << irq), intc_base + IMSR_OFF);
-			if (IRQ_IS_GGPIO(irq)) {
+			if (IRQ_IS_GGPIO(irq))
 				mcu_gpio_register((irq - IRQ_GPIO0), gpio_pending_reg);
-			}
 			reg = readl(intc_base + DMR0_OFF);
 			writel((reg & (~(1 << irq))), intc_base + DMR0_OFF);
 		} else {
@@ -228,9 +231,8 @@ void ingenic_change_irq_destination(int irq, bool cpu_to_mcu, unsigned gpio_pend
 		if (irq < 32) {
 			reg = readl(intc_base + DMR0_OFF);
 			writel((reg | (1 << irq)), intc_base + DMR0_OFF);
-			if (IRQ_IS_GGPIO(irq)) {
+			if (IRQ_IS_GGPIO(irq))
 				mcu_gpio_unregister((irq - IRQ_GPIO0));
-			}
 			writel((1 << irq), intc_base + IMCR_OFF);
 		} else {
 			reg = readl(intc_base + DMR1_OFF);
@@ -238,13 +240,12 @@ void ingenic_change_irq_destination(int irq, bool cpu_to_mcu, unsigned gpio_pend
 			writel((1 << (irq - 32)), intc_base + PART_OFF + IMCR_OFF);
 		}
 	}
-	return;
 }
 EXPORT_SYMBOL_GPL(ingenic_change_irq_destination);
 #endif
 #ifdef CONFIG_DEBUG_FS
 static inline void intc_seq_reg(struct seq_file *s, const char *name,
-                                unsigned int reg)
+				unsigned int reg)
 {
 	seq_printf(s, "%s:\t\t%08x\n", name, readl(intc_base + reg));
 }
@@ -264,16 +265,16 @@ static int intc_regs_open(struct inode *inode, struct file *file)
 }
 
 static const struct file_operations intc_regs_operations = {
-	.open       = intc_regs_open,
-	.read       = seq_read,
-	.llseek     = seq_lseek,
-	.release    = single_release,
+	.open = intc_regs_open,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.release = single_release,
 };
 
 static int __init intc_debugfs_init(void)
 {
-	(void) debugfs_create_file("intc_regs", S_IFREG | S_IRUGO,
-	                           NULL, NULL, &intc_regs_operations);
+	(void)debugfs_create_file("intc_regs", S_IFREG | S_IRUGO, NULL, NULL,
+				  &intc_regs_operations);
 	return 0;
 }
 subsys_initcall(intc_debugfs_init);
