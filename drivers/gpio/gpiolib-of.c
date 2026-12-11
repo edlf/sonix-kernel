@@ -1096,3 +1096,30 @@ bool of_gpiochip_instance_match(struct gpio_chip *gc, unsigned int index)
 
 	return false;
 }
+
+#include <linux/of_gpio.h>
+/**
+ * of_get_named_gpio() - Get a GPIO number to use with GPIO API
+ * @np:		device node to get GPIO from
+ * @propname:	Name of property containing gpio specifier(s)
+ * @index:	index of the GPIO
+ *
+ * **DEPRECATED** This function is deprecated and must not be used in new code.
+ *
+ * Returns:
+ * GPIO number to use with Linux generic GPIO API, or one of the errno
+ * value on the error condition.
+ */
+int of_get_named_gpio(const struct device_node *np, const char *propname,
+		      int index)
+{
+	struct gpio_desc *desc;
+
+	desc = of_get_named_gpiod_flags(np, propname, index, NULL);
+
+	if (IS_ERR(desc))
+		return PTR_ERR(desc);
+	else
+		return desc_to_gpio(desc);
+}
+EXPORT_SYMBOL_GPL(of_get_named_gpio);
