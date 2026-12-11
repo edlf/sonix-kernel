@@ -404,7 +404,8 @@ include $(srctree)/scripts/subarch.include
 # Alternatively CROSS_COMPILE can be set in the environment.
 # Default value for CROSS_COMPILE is not to prefix executables
 # Note: Some architectures assign CROSS_COMPILE in their arch/*/Makefile
-ARCH		?= $(SUBARCH)
+ARCH		?= mips
+CROSS_COMPILE   ?= mips-linux-gnu-
 
 # Architecture as present in compile.h
 UTS_MACHINE 	:= $(ARCH)
@@ -830,7 +831,7 @@ core-y		:=
 drivers-y	:=
 libs-y		:= lib/
 endif # KBUILD_EXTMOD
-
+drivers-y += module_drivers/
 # The all: target is the default when no target is given on the
 # command line.
 # This allow a user to issue only 'make' to build a kernel including modules
@@ -1652,8 +1653,11 @@ kselftest-merge:
 # ---------------------------------------------------------------------------
 # Devicetree files
 
-ifneq ($(wildcard $(srctree)/arch/$(SRCARCH)/boot/dts/),)
-dtstree := arch/$(SRCARCH)/boot/dts
+#ifneq ($(wildcard $(srctree)/arch/$(SRCARCH)/boot/dts/),)
+#dtstree := arch/$(SRCARCH)/boot/dts
+#endif
+ifneq ($(wildcard $(srctree)/module_drivers/dts/),)
+dtstree := module_drivers/dts
 endif
 
 dtbindingtree := Documentation/devicetree/bindings

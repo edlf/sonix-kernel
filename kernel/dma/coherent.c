@@ -46,7 +46,8 @@ static struct dma_coherent_mem *dma_init_coherent_memory(phys_addr_t phys_addr,
 	if (!size)
 		return ERR_PTR(-EINVAL);
 
-	mem_base = memremap(phys_addr, size, MEMREMAP_WC);
+	//mem_base = memremap(phys_addr, size, MEMREMAP_WC);
+	mem_base = ioremap(phys_addr, size);
 	if (!mem_base)
 		return ERR_PTR(-EINVAL);
 
@@ -80,7 +81,7 @@ static void _dma_release_coherent_memory(struct dma_coherent_mem *mem)
 	if (!mem)
 		return;
 
-	memunmap(mem->virt_base);
+	iounmap(mem->virt_base);
 	bitmap_free(mem->bitmap);
 	kfree(mem);
 }
@@ -96,6 +97,43 @@ static int dma_assign_coherent_memory(struct device *dev,
 
 	dev->dma_mem = mem;
 	return 0;
+}
+
+int dma_coherent_mem_size(struct device *dev)
+{
+	struct dma_coherent_mem *mem = dev_get_coherent_memory(dev);
+
+	if (mem == NULL)
+		return 0;
+	return mem->size << PAGE_SHIFT;
+}
+
+int dma_coherent_mem_available(struct device *dev)
+{
+	struct dma_coherent_mem *mem = dev_get_coherent_memory(dev);
+	unsigned int pos;		/* scans bitmap by regions of size order */
+	unsigned long total = 0;
+	int bitmap_size;
+
+	if (!mem)
+		return 0;
+
+	bitmap_size = (mem->size + 31) / (sizeof(unsigned long) * 8);
+	/* step = 1 << 5 pages */
+	for (pos = 0; pos < bitmap_size; pos++) {
+		unsigned long val = mem->bitmap[pos];
+
+		if (val) {
+			val = (val & 0x55555555) + ((val >> 1) & 0x55555555);
+			val = (val & 0x33333333) + ((val >> 2) & 0x33333333);
+			val = (val & 0x0f0f0f0f) + ((val >> 4) & 0x0f0f0f0f);
+			val = (val & 0x00ff00ff) + ((val >> 8) & 0x00ff00ff);
+			val = (val & 0x0000ffff) + ((val >> 16) & 0x0000ffff);
+			total += val;
+		}
+	}
+	total = (mem->size - total) << PAGE_SHIFT;
+	return total;
 }
 
 /*
@@ -139,11 +177,41 @@ void dma_release_coherent_memory(struct device *dev)
 	}
 }
 
+static int dma_bitmap_find_free_region(unsigned long *bitmap,
+				       unsigned int bits, unsigned int pages)
+{
+	unsigned int pos, end;		/* scans bitmap by regions of size order */
+	unsigned long start = 0;
+
+	/*step = 1 << 5 pages. */
+	for (pos = 0; (end = pos + (1U << 5)) <= bits; pos = end) {
+		start = bitmap_find_next_zero_area(bitmap, bits, pos, pages, 0);
+		if (start > bits)
+			return -ENOMEM;
+
+		break;
+	}
+
+	/* ALLOC buffer. */
+	bitmap_set(bitmap, start, pages);
+
+	return start;
+}
+
+static int dma_bitmap_release_region(unsigned long *bitmap, unsigned int bits,
+				     int pages)
+{
+	bitmap_clear(bitmap, bits, pages);
+
+	return 0;
+}
+
 static void *__dma_alloc_from_coherent(struct device *dev,
 				       struct dma_coherent_mem *mem,
 				       ssize_t size, dma_addr_t *dma_handle)
 {
-	int order = get_order(size);
+	//int order = get_order(size);
+	unsigned int pages = ALIGN(size, PAGE_SIZE) >> PAGE_SHIFT;
 	unsigned long flags;
 	int pageno;
 	void *ret;
@@ -153,7 +221,8 @@ static void *__dma_alloc_from_coherent(struct device *dev,
 	if (unlikely(size > ((dma_addr_t)mem->size << PAGE_SHIFT)))
 		goto err;
 
-	pageno = bitmap_find_free_region(mem->bitmap, mem->size, order);
+	//pageno = bitmap_find_free_region(mem->bitmap, mem->size, order);
+	pageno = dma_bitmap_find_free_region(mem->bitmap, mem->size, pages);
 	if (unlikely(pageno < 0))
 		goto err;
 
@@ -163,8 +232,12 @@ static void *__dma_alloc_from_coherent(struct device *dev,
 	*dma_handle = dma_get_device_base(dev, mem) +
 			((dma_addr_t)pageno << PAGE_SHIFT);
 	ret = mem->virt_base + ((dma_addr_t)pageno << PAGE_SHIFT);
+
+	dev_dbg(dev, "%s, allocated@ 0x%p, start: %d, pages: %d\n", __func__,
+		ret, pageno, pages);
+
 	spin_unlock_irqrestore(&mem->spinlock, flags);
-	memset(ret, 0, size);
+	//memset(ret, 0, size);
 	return ret;
 err:
 	spin_unlock_irqrestore(&mem->spinlock, flags);
@@ -198,15 +271,18 @@ int dma_alloc_from_dev_coherent(struct device *dev, ssize_t size,
 }
 
 static int __dma_release_from_coherent(struct dma_coherent_mem *mem,
-				       int order, void *vaddr)
+				       ssize_t size, void *vaddr)
 {
+	unsigned int pages = ALIGN(size, PAGE_SIZE) >> PAGE_SHIFT;
+
 	if (mem && vaddr >= mem->virt_base && vaddr <
 		   (mem->virt_base + ((dma_addr_t)mem->size << PAGE_SHIFT))) {
 		int page = (vaddr - mem->virt_base) >> PAGE_SHIFT;
 		unsigned long flags;
 
 		spin_lock_irqsave(&mem->spinlock, flags);
-		bitmap_release_region(mem->bitmap, page, order);
+		//bitmap_release_region(mem->bitmap, page, order);
+		dma_bitmap_release_region(mem->bitmap, page, pages);
 		spin_unlock_irqrestore(&mem->spinlock, flags);
 		return 1;
 	}
@@ -225,11 +301,13 @@ static int __dma_release_from_coherent(struct dma_coherent_mem *mem,
  * Returns 1 if we correctly released the memory, or 0 if the caller should
  * proceed with releasing memory from generic pools.
  */
-int dma_release_from_dev_coherent(struct device *dev, int order, void *vaddr)
+int dma_release_from_dev_coherent(struct device *dev, ssize_t size, void *vaddr)
 {
 	struct dma_coherent_mem *mem = dev_get_coherent_memory(dev);
 
-	return __dma_release_from_coherent(mem, order, vaddr);
+	dev_dbg(dev, "%s, vaddr: %p, size: %d\n", __func__, vaddr, size);
+
+	return __dma_release_from_coherent(mem, size, vaddr);
 }
 
 static int __dma_mmap_from_coherent(struct dma_coherent_mem *mem,
@@ -291,12 +369,12 @@ void *dma_alloc_from_global_coherent(struct device *dev, ssize_t size,
 					 dma_handle);
 }
 
-int dma_release_from_global_coherent(int order, void *vaddr)
+int dma_release_from_global_coherent(ssize_t size, void *vaddr)
 {
 	if (!dma_coherent_default_memory)
 		return 0;
 
-	return __dma_release_from_coherent(dma_coherent_default_memory, order,
+	return __dma_release_from_coherent(dma_coherent_default_memory, size,
 			vaddr);
 }
 

@@ -27,4 +27,7 @@ static inline void device_tree_init(void) { }
 extern char *mips_get_machine_name(void);
 extern void mips_set_machine_name(const char *name);
 
+/* Ingenic XBurst: the device tree the boot loader passed */
+void *get_fdt_addr(void);
+
 #endif /* __ASM_PROM_H */

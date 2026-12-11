@@ -95,9 +95,11 @@ static inline void r4k_on_each_cpu(unsigned int type,
 				   void (*func)(void *info), void *info)
 {
 	preempt_disable();
+#ifndef CONFIG_MACH_XBURST2
 	if (r4k_op_needs_ipi(type))
 		smp_call_function_many(&cpu_foreign_map[smp_processor_id()],
 				       func, info, 1);
+#endif
 	func(info);
 	preempt_enable();
 }
@@ -480,7 +482,7 @@ static inline void local_r4k_flush_cache_range(void * args)
 	 * If executable, we must ensure any dirty lines are written back far
 	 * enough to be visible to icache.
 	 */
-	if (cpu_has_dc_aliases || (exec && !cpu_has_ic_fills_f_dc))
+	if (1 || cpu_has_dc_aliases || (exec && !cpu_has_ic_fills_f_dc))
 		r4k_blast_dcache();
 	/* If executable, blast stale lines from icache */
 	if (exec)
@@ -774,7 +776,11 @@ static void r4k_dma_cache_wback_inv(unsigned long addr, unsigned long size)
 	 * we have to use the HIT-type alternative as IPI cannot be used
 	 * here due to interrupts possibly being disabled.
 	 */
+#ifndef CONFIG_MACH_XBURST2
 	if (!r4k_op_needs_ipi(R4K_INDEX) && size >= dcache_size) {
+#else
+	if(size >= dcache_size) {
+#endif
 		r4k_blast_dcache();
 	} else {
 		R4600_HIT_CACHEOP_WAR_IMPL;
@@ -843,11 +849,27 @@ static void r4k_dma_cache_inv(unsigned long addr, unsigned long size)
 		__sync();
 		return;
 	}
-
+#ifndef CONFIG_MACH_XBURST2
 	if (!r4k_op_needs_ipi(R4K_INDEX) && size >= dcache_size) {
+#else
+	if(size >= dcache_size){
+#endif
 		r4k_blast_dcache();
 	} else {
+#if defined(CONFIG_MACH_XBURST) || defined(CONFIG_MACH_XBURST2)
+		unsigned long lsize = cpu_dcache_line_size();
+		unsigned long cmask = (lsize - 1);
+		unsigned long lmask = ~(cmask);
+#endif
 		R4600_HIT_CACHEOP_WAR_IMPL;
+#if defined(CONFIG_MACH_XBURST) || defined(CONFIG_MACH_XBURST2)
+		if (addr & cmask) {
+			cache_op(Hit_Writeback_Inv_D, addr & lmask);
+		}
+		if ((addr + size) & cmask) {
+			cache_op(Hit_Writeback_Inv_D, (addr + size - 1) & lmask);
+		}
+#endif
 		blast_inv_dcache_range(addr, addr + size);
 	}
 	preempt_enable();
@@ -1485,6 +1507,10 @@ static void loongson3_sc_init(void)
 	return;
 }
 
+
+
+extern int mips_sc_init(void);
+
 static void setup_scache(void)
 {
 	struct cpuinfo_mips *c = &current_cpu_data;
@@ -1537,6 +1563,10 @@ static void setup_scache(void)
 	case CPU_LOONGSON64:
 		loongson3_sc_init();
 		return;
+	 case CPU_XBURST:          
+	 case CPU_XBURST2:
+     ingenic_sc_init();
+     return;
 
 	case CPU_CAVIUM_OCTEON3:
 		/* don't need to worry about L2, fully coherent */

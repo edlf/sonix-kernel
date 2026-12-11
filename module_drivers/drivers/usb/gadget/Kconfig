@@ -1,0 +1,10 @@
+config USB_CONFIGFS_F_UAC_SA
+	tristate "USB DAC function (uac_sa) of the HiBy players"
+	depends on USB_CONFIGFS
+	select USB_LIBCOMPOSITE
+	help
+	  An asynchronous USB Audio Class 2.0 speaker with explicit
+	  feedback whose stream user space reads from /dev/uac_sa: the
+	  player as a USB DAC for a computer or a phone. PCM up to 384 kHz
+	  and, when enabled, native DSD. The function is "uac_sa" in
+	  configfs; its settings are in /sys/class/android_usb/f_uac_sa.

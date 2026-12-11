@@ -28,6 +28,9 @@ struct reserved_mem_ops {
 				  struct device *dev);
 };
 
+/* DDR size in MiB, to pick a "reg-<N>M" property; the weak default is 0 */
+unsigned int arch_get_ddr_size(void);
+
 #ifdef CONFIG_OF_RESERVED_MEM
 
 #define RESERVEDMEM_OF_DECLARE(name, compat, ops)			\

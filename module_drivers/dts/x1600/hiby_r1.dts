@@ -1,0 +1,597 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * HiBy R1 (Ingenic X1600E/X1600EN/X1600HN, 64 MiB DDR2, SPI NAND).
+ *
+ * The board facts come from the stock firmware's /module_driver/*.sh (the
+ * parameters HiBy's closed modules were loaded with) and from the R1 device
+ * tree of the mainline U-Boot port (uboot/arch/mips/dts/hiby-r1.dts), whose
+ * keys, LEDs, LCD supplies, microSD and NAND are checked on hardware.
+ *
+ * Nodes are only given to parts that have a driver in this tree.
+ *
+ * The radio is a BCM43430 on X1600E units and an AIC8800D40 on X1600EN/HN
+ * units (the SoC ID, /sys/module/axp2101/parameters/detected_soc_id). Both
+ * share msc0 and WL_REG_ON (PB03): userspace loads either the BCM side
+ * (hiby-bt-power, brcmfmac) or the AIC one (aic8800_bsp, _fdrv, _btlpm),
+ * as the stock r1_wireless_select.sh does, and nothing claims PB03 before.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include "x1600.dtsi"
+
+/ {
+	model = "HiBy R1";
+	compatible = "hiby,r1", "ingenic,x1600";
+
+	aliases {
+		/* the codec's bit-banged bus is bus 3, as on the stock system */
+		i2c3 = &i2c_codec;
+	};
+
+	chosen {
+		stdout-path = "serial2:3000000n8";
+	};
+
+	/*
+	 * pstore: the kernel's console and its last log before a panic or oops
+	 * in 256 KiB at 63 MiB, kept across a warm reset and read back from
+	 * /sys/fs/pstore. The SPL gives the kernel mem=64M@0x0, loads the
+	 * uImage at 15 MiB and starts it, so nothing on the way from a reset
+	 * to the kernel writes here; U-Boot proper (fastboot) does, as it
+	 * relocates to the top of RAM. A cold start loses it with the RAM.
+	 */
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		ramoops@3f00000 {
+			compatible = "ramoops";
+			reg = <0x03f00000 0x40000>;
+			record-size = <0x10000>;	/* two oops/panic logs */
+			console-size = <0x20000>;
+			ecc-size = <16>;
+		};
+	};
+
+	/* PC31: power, low while pressed; PC28: next track, high while pressed */
+	gpio_keys: gpio-keys {
+		compatible = "gpio-keys";
+		/* the input device's name, as on 4.4: the player finds it by it */
+		label = "md-gpio-keys";
+
+		power {
+			label = "power";
+			linux,code = <KEY_POWER>;
+			gpios = <&gpc 31 GPIO_ACTIVE_LOW INGENIC_GPIO_PULLEN>;	/* pull, as on 4.4 */
+			wakeup-source;
+		};
+
+		next {
+			label = "next";
+			linux,code = <KEY_NEXTSONG>;
+			gpios = <&gpc 28 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+			wakeup-source;
+		};
+	};
+
+	/* PWM 0 on PC00, 30 kHz, 101 levels (pwm_backlight.sh) */
+	/*
+	 * Named as on 4.4: the node name is the device name, so the player finds
+	 * it at /sys/class/backlight/backlight_pwm0.
+	 */
+	backlight: backlight_pwm0 {
+		compatible = "pwm-backlight";
+		pwms = <&pwm 0 33333>;
+		brightness-levels = <0 100>;
+		num-interpolated-steps = <100>;
+		default-brightness-level = <40>;
+	};
+
+	/* red on PWM 1 (PC01), blue on PWM 2 (PC02), 10 kHz (leds_pwm_add.sh) */
+	leds {
+		compatible = "pwm-leds";
+
+		led-red {
+			label = "red";
+			pwms = <&pwm 1 100000>;
+			/* as leds_pwm_add.sh; the player sets it from then on */
+			linux,default-trigger = "breathing";
+			max-brightness = <100>;
+		};
+
+		led-blue {
+			label = "blue";
+			pwms = <&pwm 2 100000>;
+			max-brightness = <100>;
+		};
+	};
+
+	/*
+	 * microSD power, PC25 high = on (soc_msc.sh). The MSC driver never
+	 * switches its power GPIO, so the slot stays powered.
+	 */
+	reg_sd: regulator-sd {
+		compatible = "regulator-fixed";
+		regulator-name = "sd-vcc";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpc 25 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		enable-active-high;
+		startup-delay-us = <10000>;
+		regulator-always-on;
+	};
+
+	/* the DAC's power switch, PB02 high = on (codec_cs43131.sh) */
+	reg_dac: regulator-dac {
+		compatible = "regulator-fixed";
+		regulator-name = "dac-power";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpb 2 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		enable-active-high;
+		startup-delay-us = <10000>;
+	};
+
+	/* the CS43131's bus: SCL PB30, SDA PB31, 200 kHz (i2c_gpio_add.sh) */
+	i2c_codec: i2c-codec {
+		compatible = "i2c-gpio";
+		scl-gpios = <&gpb 30 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN) INGENIC_GPIO_NOBIAS>;
+		sda-gpios = <&gpb 31 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN) INGENIC_GPIO_NOBIAS>;
+		i2c-gpio,delay-us = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		dac: audio-codec@30 {
+			compatible = "cirrus,cs43131";
+			reg = <0x30>;
+			/* the driver sets it to 1 to run: RESET# high */
+			reset-gpios = <&gpb 21 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+			VA-supply = <&reg_dac>;
+			VP-supply = <&reg_dac>;
+			VL-supply = <&reg_dac>;
+			VCP-supply = <&reg_dac>;
+			VD-supply = <&reg_dac>;
+			/* INT is not wired: no IRQ, MCLK from the X1600 */
+		};
+	};
+
+	/* the X1600 I2S as master, MCLK out on PB26, and the CS43131 */
+	sound {
+		compatible = "hiby,r1-sound";
+		hiby,cpu-dai = <&i2s>;
+		hiby,platform = <&aic>;
+		hiby,codec = <&dac>;
+	};
+
+	/*
+	 * Headset detect on SADC channel 1, plugged while 2800-3300 mV, as
+	 * the stock kernel's built-in sa_sound_switch: /sys/class/switch/
+	 * headset.
+	 */
+	sa_sound_switch {
+		compatible = "hiby,sound-switch";
+		poll-interval = <200>;
+
+		headset {
+			hiby,adc-channel = <1>;
+			hiby,plugged-mv = <2800 3300>;
+		};
+	};
+
+	/* the headset remote on SADC channel 2, biased by aldo4 (sa_earpods_adc.sh) */
+	earpods_adc {
+		compatible = "hiby,earpods-adc";
+		hiby,adc-channel = <2>;
+		hiby,switch = "headset";
+		mic-supply = <&reg_mic>;
+		poll-interval = <10>;
+		hiby,play-pause-mv = <0 10>;
+		hiby,volume-up-mv = <50 250>;
+		hiby,volume-down-mv = <350 550>;
+		hiby,hold-ms = <500>;
+		hiby,repeat-ms = <200>;
+		hiby,click-gap-ms = <500>;
+	};
+
+	/* the key ladder on SADC channel 0, idle at 3300 mV */
+	adc-keys {
+		compatible = "hiby,adc-keys";
+		hiby,adc-channel = <0>;
+		poll-interval = <100>;
+		hiby,deviation-mv = <100>;
+
+		key-play {
+			label = "Play";
+			linux,code = <KEY_PLAYPAUSE>;
+			hiby,voltage-mv = <0>;
+			hiby,double-click-code = <KEY_PREVIOUSSONG>;
+		};
+
+		key-volume-down {
+			label = "Volume Down";
+			linux,code = <KEY_VOLUMEDOWN>;
+			hiby,voltage-mv = <1000>;
+			hiby,double-click-code = <KEY_VOLUMEUP>;
+		};
+
+		key-volume-up {
+			label = "Volume Up";
+			linux,code = <KEY_VOLUMEUP>;
+			hiby,voltage-mv = <1650>;
+			hiby,double-click-code = <KEY_VOLUMEDOWN>;
+		};
+	};
+
+	/* the LCD panel, set up over SPI on SCK PA00, MOSI PA01, CS PA30 */
+	panel: lcd-panel {
+		compatible = "hiby,r1-panel";
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&hiby_lcd_pins>;
+		pinctrl-1 = <&hiby_lcd_pclk_off>;
+		/* put out by the panel before it powers down */
+		backlight = <&backlight>;
+		reset-gpios = <&gpa 31 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		spi-cs-gpios = <&gpa 30 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		spi-sck-gpios = <&gpa 0 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		spi-mosi-gpios = <&gpa 1 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		/* below 1000 mV: the LG35583, else the ST7701S */
+		hiby,id-adc-channel = <3>;
+		vcc-supply = <&reg_lcd_vcc>;
+		vccio-supply = <&reg_lcd_vccio>;
+	};
+
+	/*
+	 * BCM43430 power (cywdhd.r1): WL_REG_ON PB03, BT_REG_ON PB04,
+	 * BT_WAKE PB05. The Bluetooth controller is on uart0, ttyS0, loaded
+	 * by brcm_patchram_plus. Named for the 4.4 bcm_wlbt_power path the
+	 * player reads; its driver, a module here, is loaded on BCM units
+	 * only, and claims PB03 at the first wifi_power write.
+	 */
+	bcm_wlbt_power {
+		compatible = "hiby,bt-power";
+		shutdown-gpios = <&gpb 4 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		device-wakeup-gpios = <&gpb 5 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		wifi-reg-on-gpios = <&gpb 3 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		hiby,sdio-host = <&msc0>;
+	};
+
+	/*
+	 * The cell: the chargers never charge it above
+	 * constant-charge-voltage-max-microvolt, and refuse a target above it
+	 * from user space (which may only set it lower, as low as 4.0 V).
+	 * hiby_*-battery-4v2.dts lowers it for a 4.20 V cell.
+	 */
+	battery: battery {
+		compatible = "simple-battery";
+		voltage-max-design-microvolt = <4400000>;
+		constant-charge-voltage-max-microvolt = <4400000>;
+	};
+};
+
+/* Bluetooth: TX, RX, CTS, RTS on PB07-PB10, as on the stock kernel */
+&uart0 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0_pb>;
+};
+
+&uart1 {
+	status = "disabled";
+};
+
+/* the console, as on the stock kernel (PB00/PB01, 3 Mbaud from the SPL) */
+&uart2 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart2_pb>;
+};
+
+&uart3 {
+	status = "disabled";
+};
+
+&cpufreq {
+	/* no X1600 support in ingenic-cpufreq yet */
+	status = "disabled";
+};
+
+&pdma {
+	status = "okay";
+};
+
+&tcu {
+	status = "okay";
+};
+
+&can0 {
+	status = "disabled";
+};
+
+&can1 {
+	status = "disabled";
+};
+
+&cdbus {
+	status = "disabled";
+};
+
+&mac0 {
+	status = "disabled";
+};
+
+&dtrng {
+	status = "okay";
+};
+
+&efuse {
+	status = "okay";
+};
+
+/* AXP2101 and CW2015 on PA28/PA29, 400 kHz (soc_i2c.sh) */
+&i2c0 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_pa>;
+	clock-frequency = <400000>;
+
+	/* AXP2101 power management (axp2101.sh) */
+	pmic: pmic@34 {
+		compatible = "x-powers,axp2101";
+		reg = <0x34>;
+		/*
+		 * IRQ on PB23: VBUS coming or going, which also wakes from a
+		 * suspend. The pin is open drain and the R1 has no pull-up for
+		 * it on the board: PB23's own pull (up) is needed, or the line
+		 * floats low and never gives an edge.
+		 */
+		interrupt-parent = <&gpb>;
+		interrupts = <23 IRQ_TYPE_EDGE_FALLING INGENIC_GPIO_PULLEN>;
+		wakeup-source;
+		monitored-battery = <&battery>;
+#include "hiby_axp2101_charger.dtsi"
+		/* as axp2101.sh: DCDC3 in PWM, DCDC4 by SoC (X1600E 1.2 V, EN/HN 1.8 V) */
+		x-powers,dcdc3-forced-pwm;
+		x-powers,dcdc4-by-soc-id;
+
+		/*
+		 * The main rails at the voltages axp2101.sh gave them, always on.
+		 * DCDC4 on the R1 is set from the SoC ID (x-powers,dcdc4-by-soc-id),
+		 * so it has no node; the remaining rails are those Linux switches.
+		 */
+		regulators {
+			dcdc1 {
+				regulator-name = "dcdc1";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			dcdc2 {
+				regulator-name = "dcdc2";
+				regulator-min-microvolt = <1100000>;
+				regulator-max-microvolt = <1100000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			dcdc3 {
+				regulator-name = "dcdc3";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			aldo3 {
+				regulator-name = "aldo3";
+				regulator-min-microvolt = <1100000>;
+				regulator-max-microvolt = <1100000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			reg_lcd_vcc: bldo1 {
+				regulator-name = "lcd-vcc";
+				regulator-min-microvolt = <3000000>;
+				regulator-max-microvolt = <3000000>;
+			};
+
+			reg_lcd_vccio: bldo2 {
+				regulator-name = "lcd-vccio";
+				regulator-min-microvolt = <3000000>;
+				regulator-max-microvolt = <3000000>;
+			};
+
+			/* the touch panel's supply (cst8xx_touch.sh, axp2101.sh) */
+			reg_touch: aldo2 {
+				regulator-name = "touch";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+
+			/* the headset microphone's bias (sa_earpods_adc.sh) */
+			reg_mic: aldo4 {
+				regulator-name = "headset-mic";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+		};
+	};
+
+	gauge: fuel-gauge@62 {
+		compatible = "cellwise,cw2015";
+		reg = <0x62>;
+		/* polled every second, with the 4.4 driver's level corrections */
+		cellwise,monitor-interval-ms = <1000>;
+		hiby,soc-corrections;
+		monitored-battery = <&battery>;
+		/* the profile of cw2015.sh */
+		cellwise,battery-profile = /bits/ 8 <
+			0x18 0x0A 0x65 0x65 0x69 0x6A 0x6A 0x68
+			0x66 0x61 0x5F 0x59 0x53 0x4F 0x4A 0x46
+			0x42 0x3B 0x33 0x29 0x24 0x33 0x45 0x4B
+			0x27 0x21 0x0C 0xCD 0x20 0x40 0x43 0x4A
+			0x4F 0x4D 0x4E 0x4E 0x3C 0x1A 0x65 0x30
+			0x09 0x43 0x11 0x38 0x70 0x9A 0xB5 0x1E
+			0x44 0x77 0x97 0x9B 0x80 0xCD 0xFF 0xCB
+			0x2F 0x00 0x64 0xA5 0xB5 0x08 0x40 0x99
+		>;
+	};
+};
+
+/* touch panel on PB19/PB20, 400 kHz (soc_i2c.sh) */
+&i2c1 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c1_pb_f0>;
+	clock-frequency = <400000>;
+
+	/* CST8xx touch: IRQ PA16, reset PA17, 480x800, aldo2 (cst8xx_touch.sh) */
+	touchscreen@15 {
+		compatible = "hynitron,cst8xx";
+		reg = <0x15>;
+		interrupt-parent = <&gpa>;
+		interrupts = <16 IRQ_TYPE_EDGE_FALLING INGENIC_GPIO_NOBIAS>;
+		reset-gpios = <&gpa 17 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+		vdd-supply = <&reg_touch>;
+		touchscreen-size-x = <480>;
+		touchscreen-size-y = <800>;
+	};
+};
+
+/* the backlight and the two LEDs */
+&pwm {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm0_pc>, <&pwm1_pc>, <&pwm2_pc>;
+};
+
+&sadc {
+	status = "okay";
+};
+
+/* the LCD controller; the panel registers itself with it */
+&dpu {
+	status = "okay";
+};
+
+/*
+ * SPI NAND (Winbond W25N04KV or Zbit ZB35Q01C). The partitions come from
+ * the table the burner wrote at 0x5800, as with the stock kernel.
+ */
+&sfc {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&sfc_pc>;
+	ingenic,sfc-init-frequency = <200000000>;
+	ingenic,sfc-max-frequency = <400000000>;
+	ingenic,use_ofpart_info = /bits/ 8 <0>;
+	ingenic,spiflash_param_offset = <0>;
+};
+
+/* SDIO Wi-Fi on PB12-PB17: BCM (cywdhd) or AIC8800D40, chosen by SoC ID */
+&msc0 {
+	status = "okay";
+	pinctrl-names = "default";
+	/* and the 32 kHz LPO on PC26, which Wi-Fi and Bluetooth both need */
+	pinctrl-0 = <&msc0_4bit_f0>, <&rtc32k_enable>;
+	bus-width = <4>;
+	max-frequency = <40000000>;
+	voltage-ranges = <1800 3300>;
+	cap-sd-highspeed;
+	/*
+	 * Not non-removable: the power drivers (hiby-bt-power, aic8800_bsp)
+	 * drop WL_REG_ON after ingenic_mmc_manual_detect(0), and the MMC
+	 * core only removes the card of a removable host. A card left behind
+	 * is stale at the next power-on, and every probe of it fails (-EPERM).
+	 */
+	keep-power-in-suspend;
+	ingenic,removal-manual;
+	/*
+	 * No cap-sdio-irq: as on stock, the MMC core polls the card. With the
+	 * in-band SDIO interrupt on, Wi-Fi found no networks (2026-12-04).
+	 */
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	wifi: wifi@1 {
+		compatible = "brcm,bcm4329-fmac";
+		reg = <1>;
+	};
+};
+
+/* microSD, card detect PB22 low = card in (soc_msc.sh) */
+&msc1 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&msc1_4bit>;
+	bus-width = <4>;
+	max-frequency = <50000000>;
+	voltage-ranges = <3300 3300>;
+	cap-sd-highspeed;
+	ingenic,removal-removable;
+	ingenic,cd-gpios = <&gpb 22 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+};
+
+&otg {
+	dr_mode = "otg";
+	status = "okay";
+};
+
+&otg_phy {
+	status = "okay";
+};
+
+/*
+ * The CS43131 hangs off the I2S (the sound node above). Only
+ * the transmit pins are I2S: PB25 data, PB26 MCLK, PB27 BCLK, PB28 LRCLK
+ * (soc_aic.c). PB21-PB24 of the usual aic_pb group are GPIOs on the R1.
+ */
+&pinctrl {
+	/*
+	 * The LCD bus: RGB666 wired to the top 6 bits of each colour of the
+	 * 24-bit bus (PA02-PA07, PA10-PA15, PA18-PA23), PCLK PA24, VSYNC,
+	 * HSYNC, DE PA25-PA27. PA00/PA01 are the panel's SPI, not LCD pins.
+	 */
+	hiby_lcd_pins: hiby-lcd-pins {
+		ingenic,pinmux = <&gpa 2 7 &gpa 10 15 &gpa 18 27>;
+		ingenic,pinmux-funcsel = <PINCTL_FUNCTION0>;
+	};
+
+	/* the pixel clock released, low, while the panel is off */
+	hiby_lcd_pclk_off: hiby-lcd-pclk-off {
+		ingenic,pinmux = <&gpa 24 24>;
+		ingenic,pinmux-funcsel = <PINCTL_FUNCLOLVL>;
+	};
+
+	r1_i2s_tx: r1-i2s-tx {
+		ingenic,pinmux = <&gpb 25 28>;
+		ingenic,pinmux-funcsel = <PINCTL_FUNCTION0>;
+	};
+};
+
+&aic {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&r1_i2s_tx>;
+};
+
+/*
+ * USB-C controller TCS1421, set by its mode pins CFG0 PA09 and CFG1 PB24
+ * (tcs1421.sh). hiby-tcs1421 starts it in NormalDRP, as tcs1421_add did, and
+ * the player sets the role on /sys/devices/platform/tcs1421/tcs1421_cfg: the
+ * node keeps that name, at the root.
+ */
+/ {
+	tcs1421 {
+		compatible = "hiby,tcs1421";
+		cfg0-gpios = <&gpa 9 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+		cfg1-gpios = <&gpb 24 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+	};
+};
