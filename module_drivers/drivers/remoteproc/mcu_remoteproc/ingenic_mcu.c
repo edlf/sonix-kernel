@@ -404,6 +404,7 @@ static const struct of_device_id ingenic_mcu_match[] = {
 	{.compatible = "ingenic,x1600-mcu", .data = NULL},
 	{.compatible = "ingenic,x2600-mcu", .data = NULL},
 	{.compatible = "ingenic,ad100-mcu", .data = NULL},
+	{ }
 };
 
 MODULE_DEVICE_TABLE(of, ingenic_mcu_match);

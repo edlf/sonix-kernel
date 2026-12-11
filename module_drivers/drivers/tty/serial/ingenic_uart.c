@@ -1510,6 +1510,7 @@ static const struct file_operations port_regs_ops = {
 
 static const struct of_device_id serial_ingenic_of_match[] = {
 	{.compatible = "ingenic,8250-uart", .data = NULL},
+	{ }
 };
 
 MODULE_DEVICE_TABLE(of, serial_ingenic_of_match);
