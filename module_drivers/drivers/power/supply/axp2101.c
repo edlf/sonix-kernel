@@ -65,7 +65,9 @@
 // "charger" file (0 sets the charge current to 0 mA).
 //
 // The state is polled every 500 ms, as on 4.4. With an interrupt, the PMIC
-// signals only VBUS coming and going, which runs the poll at once:
+// signals VBUS coming and going, which runs the poll at once, VBUS is read
+// only for 5 s from then, and the poll slows to every 10 s once it has nothing to settle
+// (see axp_poll_ms()):
 //
 //   interrupts = <...>             the IRQ pin (open drain, low active; use
 //                                  a falling edge: it is cleared over I2C,
@@ -197,7 +199,9 @@
 #define USB_VOLTAGE_NOW		4400
 
 #define POLL_MS			500
+#define POLL_SLOW_MS		10000	// with the VBUS interrupt, when settled
 #define PLUG_SETTLE		10	// polls on VBUS before the charge current is set (5 s)
+#define VBUS_READS		10	// polls reading VBUS after the interrupt (5 s)
 
 // --- the SoC ID --------------------------------------------------------------
 
@@ -207,11 +211,12 @@ module_param(detected_soc_id, uint, 0444);
 module_param(detected_soc_id_valid, bool, 0444);
 
 // The charger held off at the end of charge voltage is on again this far
-// below it. The hold is looked at every HOLD_CHECK_POLLS polls (5 s), and at
-// once when the cable comes or goes: the battery only reaches the target
-// with the cable in, and only drops 100 mV in minutes.
+// below it. The hold is looked at on the poll every HOLD_CHECK_MS at most
+// (every poll once it is slow), and at once when the cable comes or goes:
+// the battery only reaches the target with the cable in, and only drops
+// 100 mV in minutes.
 #define HOLD_RESUME_DROP_MV	100
-#define HOLD_CHECK_POLLS	10
+#define HOLD_CHECK_MS		5000
 
 // The SoC ID in the efuse, as the vendor module reads it: 3 bytes from byte
 // 0x2b, the ID in the low 16 bits of the first data word.
@@ -461,6 +466,8 @@ struct axp2101 {
 	struct power_supply *usb;
 
 	struct delayed_work work;
+	bool has_irq;			// the VBUS interrupt: the poll may slow down
+	unsigned int vbus_reads;	// polls left that read VBUS since it fired
 	int present;			// a battery is there
 	int full;			// charging done for more than a second
 	ktime_t full_last;
@@ -470,7 +477,7 @@ struct axp2101 {
 	unsigned int vbat_index;
 	bool held;			// the charger off: the battery at its target
 	bool held_unknown;		// held at probe without a battery voltage
-	unsigned int hold_polls;	// polls since the hold was looked at
+	ktime_t hold_last;		// when the hold was looked at
 	u8 hold_usb_online;		// usb_online then
 };
 
@@ -605,9 +612,9 @@ static void axp_hold_check(struct axp2101 *axp)
 	if (READ_ONCE(axp->cv_sel) >= axp->cv_max_sel && !READ_ONCE(axp->held))
 		return;
 	if (!axp->held_unknown && axp->usb_online == axp->hold_usb_online &&
-	    ++axp->hold_polls < HOLD_CHECK_POLLS)
+	    ktime_ms_delta(ktime_get(), axp->hold_last) < HOLD_CHECK_MS)
 		return;
-	axp->hold_polls = 0;
+	axp->hold_last = ktime_get();
 	axp->hold_usb_online = axp->usb_online;
 
 	if (!axp_vbat_on(axp)) {
@@ -1041,6 +1048,11 @@ static int axp_usb_set_property(struct power_supply *psy, enum power_supply_prop
 		axp->charge_current_set = true;
 		if (val->intval > 500) {
 			axp->plug_count = 0;
+			// The settle counts fast polls (has_irq: the work is set
+			// up, and may be slow).
+			if (axp->has_irq)
+				mod_delayed_work(system_freezable_wq, &axp->work,
+						 msecs_to_jiffies(POLL_MS));
 			return 0;
 		}
 		axp->plug_count = PLUG_SETTLE;
@@ -1216,14 +1228,22 @@ static const struct power_supply_desc axp2101_ac_desc = {
 
 // Follows VBUS for the "usb" and "ac" supplies, and puts back a charge
 // current set from user space PLUG_SETTLE polls after it comes.
+// With the interrupt VBUS is read only for VBUS_READS polls after it fired
+// (and at probe): the PMIC signals VBUS inserted before VBUS good is set, so
+// one read at once can miss it. Otherwise the poll only counts the settle.
 static void axp_check_vbus(struct axp2101 *axp)
 {
-	u8 status, online;
+	unsigned int reads = READ_ONCE(axp->vbus_reads);
+	u8 status, online = axp->usb_online;
 
-	if (axp_read(axp, AXP_STATUS1, &status, 1) < 0)
-		return;
-
-	online = !!(status & STATUS1_VBUS_GOOD);
+	if (!axp->has_irq || reads) {
+		// One less, unless the interrupt has just set them again.
+		if (reads)
+			cmpxchg(&axp->vbus_reads, reads, reads - 1);
+		if (axp_read(axp, AXP_STATUS1, &status, 1) < 0)
+			return;
+		online = !!(status & STATUS1_VBUS_GOOD);
+	}
 	if (online != axp->usb_online) {
 		axp->usb_online = online;
 		axp->plug_count = 0;
@@ -1237,7 +1257,24 @@ static void axp_check_vbus(struct axp2101 *axp)
 	}
 }
 
-// The battery check, every POLL_MS: the charger state and
+// The next poll: POLL_MS without the interrupt, and with it while something
+// settles, counted or timed in polls: VBUS after the interrupt (VBUS_READS),
+// the charge current after a plug (PLUG_SETTLE), a battery found or the
+// gauge started after one came.
+// POLL_SLOW_MS otherwise: VBUS comes in by the interrupt, the rest (charging
+// done, the hold) is not in a hurry.
+static unsigned int axp_poll_ms(struct axp2101 *axp)
+{
+	if (!axp->has_irq || READ_ONCE(axp->vbus_reads))
+		return POLL_MS;
+	if (axp->usb_online && axp->plug_count < PLUG_SETTLE)
+		return POLL_MS;
+	if (!axp->present || !axp->gauge_ok)
+		return POLL_MS;
+	return POLL_SLOW_MS;
+}
+
+// The battery check, every axp_poll_ms(): the charger state and
 // whether a battery is there: three battery voltages of 2 V or more in a row
 // (chip 0x47), or REG00h bit 3 (chip 0x4a). A battery coming or going resets
 // the gauge, turns CHGLED on or off and restarts the second the gauge needs
@@ -1290,7 +1327,7 @@ static void axp_battery_check(struct work_struct *work)
 	axp_hold_check(axp);
 
 requeue:
-	queue_delayed_work(system_freezable_wq, &axp->work, msecs_to_jiffies(POLL_MS));
+	queue_delayed_work(system_freezable_wq, &axp->work, msecs_to_jiffies(axp_poll_ms(axp)));
 }
 
 // Writes LEN registers from REG one at a time, as axp_read() reads them: a
@@ -1327,6 +1364,7 @@ static irqreturn_t axp2101_irq(int irq, void *data)
 			break;
 	}
 
+	WRITE_ONCE(axp->vbus_reads, VBUS_READS);
 	pm_wakeup_event(axp->dev, 0);
 	mod_delayed_work(system_freezable_wq, &axp->work, 0);
 	return IRQ_HANDLED;
@@ -1649,6 +1687,8 @@ static int axp2101_probe(struct i2c_client *client)
 	queue_delayed_work(system_freezable_wq, &axp->work, msecs_to_jiffies(POLL_MS));
 
 	if (client->irq > 0) {
+		axp->vbus_reads = VBUS_READS;	// the state at probe
+		axp->has_irq = true;
 		axp2101_setup_irq(axp);
 		ret = devm_request_threaded_irq(dev, client->irq, NULL, axp2101_irq,
 						IRQF_ONESHOT, "axp2101", axp);
