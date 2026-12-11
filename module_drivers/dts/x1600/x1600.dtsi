@@ -211,8 +211,13 @@
 			reg-shift = <2>;
 			interrupt-parent = <&core_intc>;
 			interrupts = <IRQ_UART0>;
-			clocks = <&extclk 0>;
-			clock-names = "uart0";
+			/*
+			 * No clocks, as on the other UARTs. It named <&extclk 0>,
+			 * which the driver never used (it asks for "gate_uart0"),
+			 * but extclk is a node no driver binds, so fw_devlink held
+			 * the port back until the deferred-probe timeout: ttyS0,
+			 * the Bluetooth UART, appeared about 18 s after boot.
+			 */
 			dmas = <&pdma INGENIC_DMA_TYPE(INGENIC_DMA_REQ_UART0_TX)>,
 				   <&pdma INGENIC_DMA_TYPE(INGENIC_DMA_REQ_UART0_RX)>;
 			dma-names = "tx", "rx";
