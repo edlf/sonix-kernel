@@ -51,17 +51,19 @@
 #define HIGH_KERNEL_VERSION4 KERNEL_VERSION(6, 3, 0)
 #endif
 
-
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 60)
-#define IEEE80211_MAX_AMPDU_BUF                             IEEE80211_MAX_AMPDU_BUF_HE
-#define IEEE80211_HE_PHY_CAP6_TRIG_MU_BEAMFORMER_FB         IEEE80211_HE_PHY_CAP6_TRIG_MU_BEAMFORMING_PARTIAL_BW_FB
-#define IEEE80211_HE_PHY_CAP6_TRIG_SU_BEAMFORMER_FB         IEEE80211_HE_PHY_CAP6_TRIG_SU_BEAMFORMING_FB
-#define IEEE80211_HE_PHY_CAP3_RX_HE_MU_PPDU_FROM_NON_AP_STA IEEE80211_HE_PHY_CAP3_RX_PARTIAL_BW_SU_IN_20MHZ_MU
+#define IEEE80211_MAX_AMPDU_BUF IEEE80211_MAX_AMPDU_BUF_HE
+#define IEEE80211_HE_PHY_CAP6_TRIG_MU_BEAMFORMER_FB \
+	IEEE80211_HE_PHY_CAP6_TRIG_MU_BEAMFORMING_PARTIAL_BW_FB
+#define IEEE80211_HE_PHY_CAP6_TRIG_SU_BEAMFORMER_FB \
+	IEEE80211_HE_PHY_CAP6_TRIG_SU_BEAMFORMING_FB
+#define IEEE80211_HE_PHY_CAP3_RX_HE_MU_PPDU_FROM_NON_AP_STA \
+	IEEE80211_HE_PHY_CAP3_RX_PARTIAL_BW_SU_IN_20MHZ_MU
 #endif
 
-
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 20, 0)
-#define IEEE80211_HE_MAC_CAP3_MAX_AMPDU_LEN_EXP_MASK IEEE80211_HE_MAC_CAP3_MAX_A_AMPDU_LEN_EXP_MASK
+#define IEEE80211_HE_MAC_CAP3_MAX_AMPDU_LEN_EXP_MASK \
+	IEEE80211_HE_MAC_CAP3_MAX_A_AMPDU_LEN_EXP_MASK
 #endif
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)
@@ -195,7 +197,8 @@ enum ieee80211_radiotap_he_mu_bits {
 	rwnx_cfg80211_add_iface(wiphy, name, type, u32 *flags, params)
 #else
 #define rwnx_cfg80211_add_iface(wiphy, name, name_assign_type, type, params) \
-	rwnx_cfg80211_add_iface(wiphy, name, name_assign_type, type, u32 *flags, params)
+	rwnx_cfg80211_add_iface(wiphy, name, name_assign_type, type,         \
+				u32 *flags, params)
 #endif
 
 #define rwnx_cfg80211_change_iface(wiphy, dev, type, params) \
@@ -216,11 +219,12 @@ enum ieee80211_radiotap_he_mu_bits {
 #endif
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 9, 0)
-#define ieee80211_amsdu_to_8023s(skb, list, addr, iftype, extra_headroom, check_da, check_sa) \
+#define ieee80211_amsdu_to_8023s(skb, list, addr, iftype, extra_headroom, \
+				 check_da, check_sa)                      \
 	ieee80211_amsdu_to_8023s(skb, list, addr, iftype, extra_headroom, false)
 #endif
 
-#if LINUX_VERSION_CODE  < KERNEL_VERSION(4, 7, 0)
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 7, 0)
 #define NUM_NL80211_BANDS IEEE80211_NUM_BANDS
 #endif
 
@@ -229,16 +233,17 @@ enum ieee80211_radiotap_he_mu_bits {
 	cfg80211_disconnected(dev, reason, ie, len, gfp)
 #endif
 
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 1, 0)) && !(defined CONFIG_VENDOR_RWNX)
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 1, 0)) && \
+	!(defined CONFIG_VENDOR_RWNX)
 #define ieee80211_chandef_to_operating_class(chan_def, op_class) 0
 #endif
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 0, 0)
-#define SURVEY_INFO_TIME          SURVEY_INFO_CHANNEL_TIME
-#define SURVEY_INFO_TIME_BUSY     SURVEY_INFO_CHANNEL_TIME_BUSY
+#define SURVEY_INFO_TIME SURVEY_INFO_CHANNEL_TIME
+#define SURVEY_INFO_TIME_BUSY SURVEY_INFO_CHANNEL_TIME_BUSY
 #define SURVEY_INFO_TIME_EXT_BUSY SURVEY_INFO_CHANNEL_TIME_EXT_BUSY
-#define SURVEY_INFO_TIME_RX       SURVEY_INFO_CHANNEL_TIME_RX
-#define SURVEY_INFO_TIME_TX       SURVEY_INFO_CHANNEL_TIME_TX
+#define SURVEY_INFO_TIME_RX SURVEY_INFO_CHANNEL_TIME_RX
+#define SURVEY_INFO_TIME_TX SURVEY_INFO_CHANNEL_TIME_TX
 
 #define SURVEY_TIME(s) s->channel_time
 #define SURVEY_TIME_BUSY(s) s->channel_time_busy
@@ -250,13 +255,13 @@ enum ieee80211_radiotap_he_mu_bits {
 #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 19, 0)
 #define cfg80211_ch_switch_started_notify(dev, chandef, count)
 
-#define WLAN_BSS_COEX_INFORMATION_REQUEST	BIT(0)
-#define WLAN_EXT_CAPA1_EXT_CHANNEL_SWITCHING	BIT(2)
-#define WLAN_EXT_CAPA4_TDLS_BUFFER_STA		BIT(4)
-#define WLAN_EXT_CAPA4_TDLS_PEER_PSM		BIT(5)
-#define WLAN_EXT_CAPA4_TDLS_CHAN_SWITCH		BIT(6)
-#define WLAN_EXT_CAPA5_TDLS_CH_SW_PROHIBITED	BIT(7)
-#define NL80211_FEATURE_TDLS_CHANNEL_SWITCH     0
+#define WLAN_BSS_COEX_INFORMATION_REQUEST BIT(0)
+#define WLAN_EXT_CAPA1_EXT_CHANNEL_SWITCHING BIT(2)
+#define WLAN_EXT_CAPA4_TDLS_BUFFER_STA BIT(4)
+#define WLAN_EXT_CAPA4_TDLS_PEER_PSM BIT(5)
+#define WLAN_EXT_CAPA4_TDLS_CHAN_SWITCH BIT(6)
+#define WLAN_EXT_CAPA5_TDLS_CH_SW_PROHIBITED BIT(7)
+#define NL80211_FEATURE_TDLS_CHANNEL_SWITCH 0
 
 #define STA_TDLS_INITIATOR(sta) 0
 
@@ -268,21 +273,25 @@ enum ieee80211_radiotap_he_mu_bits {
 #define REGULATORY_IGNORE_STALE_KICKOFF 0
 #endif
 
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 18, 0)) && (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 12, 0))
-#define cfg80211_rx_mgmt(wdev, freq, rssi, buf, len, flags)             \
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 18, 0)) && \
+	(LINUX_VERSION_CODE >= KERNEL_VERSION(3, 12, 0))
+#define cfg80211_rx_mgmt(wdev, freq, rssi, buf, len, flags) \
 	cfg80211_rx_mgmt(wdev, freq, rssi, buf, len, flags, GFP_ATOMIC)
 #elif LINUX_VERSION_CODE < KERNEL_VERSION(3, 11, 0)
-#define cfg80211_rx_mgmt(wdev, freq, rssi, buf, len, flags)             \
+#define cfg80211_rx_mgmt(wdev, freq, rssi, buf, len, flags) \
 	cfg80211_rx_mgmt(wdev, freq, rssi, buf, len, GFP_ATOMIC)
 #endif
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 17, 0)
 #if 0
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 15, 0)
-#define rwnx_cfg80211_tdls_mgmt(wiphy, dev, peer, act, tok, status, peer_capability, initiator, buf, len) \
-	rwnx_cfg80211_tdls_mgmt(wiphy, dev, peer, act, tok, status, peer_capability, buf, len)
+#define rwnx_cfg80211_tdls_mgmt(wiphy, dev, peer, act, tok, status,   \
+				peer_capability, initiator, buf, len) \
+	rwnx_cfg80211_tdls_mgmt(wiphy, dev, peer, act, tok, status,   \
+				peer_capability, buf, len)
 #else
-#define rwnx_cfg80211_tdls_mgmt(wiphy, dev, peer, act, tok, status, peer_capability, initiator, buf, len) \
+#define rwnx_cfg80211_tdls_mgmt(wiphy, dev, peer, act, tok, status,   \
+				peer_capability, initiator, buf, len) \
 	rwnx_cfg80211_tdls_mgmt(wiphy, dev, peer, act, tok, status, buf, len)
 #endif
 #endif
@@ -312,10 +321,10 @@ struct ieee80211_wmm_param_ie {
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)
 enum {
-	IEEE80211_HE_MCS_SUPPORT_0_7    = 0,
-	IEEE80211_HE_MCS_SUPPORT_0_9    = 1,
-	IEEE80211_HE_MCS_SUPPORT_0_11   = 2,
-	IEEE80211_HE_MCS_NOT_SUPPORTED  = 3,
+	IEEE80211_HE_MCS_SUPPORT_0_7 = 0,
+	IEEE80211_HE_MCS_SUPPORT_0_9 = 1,
+	IEEE80211_HE_MCS_SUPPORT_0_11 = 2,
+	IEEE80211_HE_MCS_NOT_SUPPORTED = 3,
 };
 #endif
 
@@ -341,8 +350,11 @@ enum {
 
 #else
 #define RX_ENC_HT(s) (s->encoding = RX_ENC_HT)
-#define RX_ENC_HT_GF(s) { s->encoding = RX_ENC_HT;      \
-		s->enc_flags |= RX_ENC_FLAG_HT_GF; }
+#define RX_ENC_HT_GF(s)                            \
+	{                                          \
+		s->encoding = RX_ENC_HT;           \
+		s->enc_flags |= RX_ENC_FLAG_HT_GF; \
+	}
 #define RX_ENC_VHT(s) (s->encoding = RX_ENC_VHT)
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)
 #define RX_ENC_HE(s) (s->encoding = RX_ENC_VHT)
@@ -366,28 +378,32 @@ enum {
 
 #ifndef CONFIG_VENDOR_RWNX_AMSDUS_TX
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 4, 0))
-#define rwnx_ops_ampdu_action(hw, vif, params) \
-	rwnx_ops_ampdu_action(hw, vif, enum ieee80211_ampdu_mlme_action action, \
-						  struct ieee80211_sta *sta, u16 tid, u16 *ssn, u8 buf_size)
+#define rwnx_ops_ampdu_action(hw, vif, params)                              \
+	rwnx_ops_ampdu_action(hw, vif,                                      \
+			      enum ieee80211_ampdu_mlme_action action,      \
+			      struct ieee80211_sta *sta, u16 tid, u16 *ssn, \
+			      u8 buf_size)
 #elif (LINUX_VERSION_CODE < KERNEL_VERSION(4, 6, 0))
-#define rwnx_ops_ampdu_action(hw, vif, params) \
-	rwnx_ops_ampdu_action(hw, vif, enum ieee80211_ampdu_mlme_action action, \
-						  struct ieee80211_sta *sta, u16 tid, u16 *ssn, u8 buf_size, \
-						  bool amsdu)
+#define rwnx_ops_ampdu_action(hw, vif, params)                              \
+	rwnx_ops_ampdu_action(hw, vif,                                      \
+			      enum ieee80211_ampdu_mlme_action action,      \
+			      struct ieee80211_sta *sta, u16 tid, u16 *ssn, \
+			      u8 buf_size, bool amsdu)
 #endif
 #endif /* CONFIG_VENDOR_RWNX_AMSDUS_TX */
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 2, 0)
 #define IEEE80211_HW_SUPPORT_FAST_XMIT 0
 #define ieee80211_hw_check(hw, feat) (hw->flags & IEEE80211_HW_##feat)
-#define ieee80211_hw_set(hw, feat) {hw->flags |= IEEE80211_HW_##feat; }
+#define ieee80211_hw_set(hw, feat)                \
+	{                                         \
+		hw->flags |= IEEE80211_HW_##feat; \
+	}
 #endif
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 19, 0)
-#define rwnx_ops_sw_scan_start(hw, vif, mac_addr) \
-	rwnx_ops_sw_scan_start(hw)
-#define rwnx_ops_sw_scan_complete(hw, vif) \
-	rwnx_ops_sw_scan_complete(hw)
+#define rwnx_ops_sw_scan_start(hw, vif, mac_addr) rwnx_ops_sw_scan_start(hw)
+#define rwnx_ops_sw_scan_complete(hw, vif) rwnx_ops_sw_scan_complete(hw)
 #endif
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 17, 0)
@@ -397,20 +413,20 @@ enum {
 
 /* NET */
 #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 13, 0)
-#define rwnx_select_queue(dev, skb, sb_dev) \
-	rwnx_select_queue(dev, skb)
+#define rwnx_select_queue(dev, skb, sb_dev) rwnx_select_queue(dev, skb)
 #elif LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)
-#define rwnx_select_queue(dev, skb, sb_dev) \
-	rwnx_select_queue(dev, skb, void *accel_priv, select_queue_fallback_t fallback)
+#define rwnx_select_queue(dev, skb, sb_dev)           \
+	rwnx_select_queue(dev, skb, void *accel_priv, \
+			  select_queue_fallback_t fallback)
 #elif LINUX_VERSION_CODE < KERNEL_VERSION(5, 2, 0)
 #define rwnx_select_queue(dev, skb, sb_dev) \
 	rwnx_select_queue(dev, skb, sb_dev, select_queue_fallback_t fallback)
 #else
-#define rwnx_select_queue(dev, skb, sb_dev) \
-	rwnx_select_queue(dev, skb, sb_dev)
+#define rwnx_select_queue(dev, skb, sb_dev) rwnx_select_queue(dev, skb, sb_dev)
 #endif
 
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 16, 0)) && !(defined CONFIG_VENDOR_RWNX)
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 16, 0)) && \
+	!(defined CONFIG_VENDOR_RWNX)
 #define sk_pacing_shift_update(sk, shift)
 #endif
 

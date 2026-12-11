@@ -61,4 +61,14 @@ bool aicbsp_get_load_fw_in_fdrv(void);
 struct sk_buff *aicbsp_resv_mem_alloc_skb(unsigned int length, uint32_t id);
 void aicbsp_resv_mem_kfree_skb(struct sk_buff *skb, uint32_t id);
 
+struct sdio_func;
+void get_fw_path(char *fw_path);
+int get_testmode(void);
+struct sdio_func *get_sdio_func(void);
+void set_irq_handler(void *fn);
+int get_adap_test(void);
+bool get_fdrv_no_reg_sdio(void);
+void *aicwf_prealloc_txq_alloc(size_t size);
+int is_file_exist(char *name);
+
 #endif

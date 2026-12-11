@@ -72,5 +72,6 @@ struct ieee80211_regdomain *getRegdomainFromRwnxDB(struct wiphy *wiphy,
 struct ieee80211_regdomain *getRegdomainFromRwnxDBIndex(struct wiphy *wiphy,
 														int index);
 
+extern char country_code[4];
 
 #endif /* _RWNX_MOD_PARAM_H_ */

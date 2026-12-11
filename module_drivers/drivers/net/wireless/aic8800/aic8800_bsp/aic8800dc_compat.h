@@ -14,8 +14,6 @@ typedef uint32_t u32_l;
 typedef int32_t s32_l;
 typedef uint64_t u64_l;
 
-extern u8 chip_sub_id;
-extern u8 chip_mcu_id;
 #define FW_PATH_MAX_LEN 200
 
 void aicwf_patch_config_8800dc(struct          aic_sdio_dev *rwnx_hw);

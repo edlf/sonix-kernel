@@ -587,6 +587,16 @@ struct aicbsp_info_t {
 };
 
 extern struct aicbsp_info_t aicbsp_info;
+extern int testmode;
+extern int adap_test;
+extern u8 chip_sub_id;
+extern u8 chip_mcu_id;
+extern char aic_fw_path[AICBSP_FW_PATH_MAX];
+#ifdef CONFIG_M2D_OTA_AUTO_SUPPORT
+extern char saved_sdk_ver[64];
+#endif
+extern struct aic_sdio_dev *aicbsp_sdiodev;
+extern struct semaphore aicbsp_probe_semaphore;
 extern struct mutex aicbsp_power_lock;
 extern const struct aicbsp_firmware *aicbsp_firmware_list;
 extern const struct aicbsp_firmware fw_u02[];

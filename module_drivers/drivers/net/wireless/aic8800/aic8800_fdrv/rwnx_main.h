@@ -34,6 +34,8 @@ void aicwf_pwrloss_worker(struct work_struct *work);
 
 int rwnx_cfg80211_init(struct rwnx_plat *rwnx_plat, void **platform_data);
 void rwnx_cfg80211_deinit(struct rwnx_hw *rwnx_hw);
+int rwnx_cfg80211_set_monitor_channel_(struct wiphy *wiphy,
+				       struct cfg80211_chan_def *chandef);
 extern int testmode;
 extern u8 chip_sub_id;
 extern u8 chip_mcu_id;

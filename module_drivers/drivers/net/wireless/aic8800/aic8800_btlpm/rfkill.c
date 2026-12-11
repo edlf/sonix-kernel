@@ -21,6 +21,7 @@
 #include <linux/of_gpio.h>
 #include <linux/version.h>
 #include "aic_bsp_export.h"
+#include "rfkill.h"
 
 static struct rfkill *bt_rfk;
 static const char bt_name[] = "bluetooth";
@@ -28,11 +29,10 @@ static const char bt_name[] = "bluetooth";
 static int bluetooth_set_power(void *data, bool blocked)
 {
 	pr_info("%s: start_block=%d\n", __func__, blocked);
-	if (!blocked) {
+	if (!blocked)
 		aicbsp_set_subsys(AIC_BLUETOOTH, AIC_PWR_ON);
-	} else {
+	else
 		aicbsp_set_subsys(AIC_BLUETOOTH, AIC_PWR_OFF);
-	}
 
 	pr_info("%s: end_block=%d\n", __func__, blocked);
 	return 0;
@@ -44,12 +44,11 @@ static struct rfkill_ops rfkill_bluetooth_ops = {
 
 int rfkill_bluetooth_init(struct platform_device *pdev)
 {
-
 	int rc = 0;
 
 	pr_info("-->%s\n", __func__);
 	bt_rfk = rfkill_alloc(bt_name, &pdev->dev, RFKILL_TYPE_BLUETOOTH,
-			&rfkill_bluetooth_ops, NULL);
+			      &rfkill_bluetooth_ops, NULL);
 	if (!bt_rfk) {
 		rc = -ENOMEM;
 		goto err_rfkill_alloc;
@@ -78,4 +77,3 @@ int rfkill_bluetooth_remove(struct platform_device *dev)
 	pr_info("<--%s\n", __func__);
 	return 0;
 }
-

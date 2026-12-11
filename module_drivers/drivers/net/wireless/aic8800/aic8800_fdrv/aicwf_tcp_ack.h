@@ -89,4 +89,6 @@ int filter_send_tcp_ack(struct rwnx_hw *priv, struct msg_buf *msgbuf,unsigned ch
 void filter_rx_tcp_ack(struct rwnx_hw *priv,unsigned char *buf, unsigned plen);
 
 void move_tcpack_msg(struct rwnx_hw *priv, struct msg_buf * msg);
+
+int intf_tx(struct rwnx_hw *priv, struct msg_buf *msg);
 #endif

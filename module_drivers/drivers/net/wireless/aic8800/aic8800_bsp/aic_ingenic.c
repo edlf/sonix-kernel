@@ -39,8 +39,7 @@
 #include "aic_ingenic.h"
 
 // The 6.6 ingenic_mmc driver.
-extern int jzmmc_manual_detect(int index, int on);
-extern int jzmmc_clk_ctrl(int index, int on);
+#include <ingenic-mmc.h>
 
 // A pin as the stock scripts name it, "PB03" (port B, pin 3: the X1600's
 // ports are 32 pins each, numbered from 0 in the 6.6 pinctrl driver), or a

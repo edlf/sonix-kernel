@@ -10,6 +10,7 @@
 #include <linux/interrupt.h>
 
 #include "rwnx_defs.h"
+#include "rwnx_irqs.h"
 #include "ipc_host.h"
 #include "rwnx_prof.h"
 
@@ -21,6 +22,7 @@
 irqreturn_t rwnx_irq_hdlr(int irq, void *dev_id)
 {
 	struct rwnx_hw *rwnx_hw = (struct rwnx_hw *)dev_id;
+
 	disable_irq_nosync(irq);
 	tasklet_schedule(&rwnx_hw->task);
 	return IRQ_HANDLED;
@@ -45,7 +47,8 @@ void rwnx_task(unsigned long data)
 	while ((status = ipc_host_get_status(rwnx_hw->ipc_env))) {
 		statuses |= status;
 		/* All kinds of IRQs will be handled in one shot (RX, MSG, DBG, ...)
-		 * this will ack IPC irqs not the cfpga irqs */
+		 * this will ack IPC irqs not the cfpga irqs
+		 */
 		ipc_host_irq(rwnx_hw->ipc_env, status);
 
 		rwnx_plat->ack_irq(rwnx_plat);

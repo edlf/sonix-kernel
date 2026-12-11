@@ -204,4 +204,6 @@ int rwnx_send_get_apf_prog_req(struct rwnx_hw *rwnx_hw, u8_l *program, u32_l pro
 int rwnx_sdio_bt_send_req(struct rwnx_hw *rwnx_hw,uint32_t len, struct sk_buff *skb);
 #endif
 
+extern uint8_t scanning;
+
 #endif /* _RWNX_MSG_TX_H_ */

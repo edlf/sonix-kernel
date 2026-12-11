@@ -67,5 +67,15 @@ int aicbsp_set_subsys(int, int);
 int aicbsp_get_feature(struct aicbsp_feature_t *feature, char *fw_path);
 struct sk_buff *aicbsp_resv_mem_alloc_skb(unsigned int length, uint32_t id);
 void aicbsp_resv_mem_kfree_skb(struct sk_buff *skb, uint32_t id);
+bool aicbsp_get_load_fw_in_fdrv(void);
+
+/* used by aic8800_fdrv */
+struct sdio_func;
+void get_fw_path(char *fw_path);
+int get_testmode(void);
+struct sdio_func *get_sdio_func(void);
+void set_irq_handler(void *fn);
+int get_adap_test(void);
+bool get_fdrv_no_reg_sdio(void);
 
 #endif
