@@ -51,6 +51,19 @@
 #define HIGH_KERNEL_VERSION4 KERNEL_VERSION(6, 3, 0)
 #endif
 
+/* cfg80211 station and key ops take a wireless_dev, not a net_device, since 7.1 */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0)
+#define RWNX_OPS_WDEV
+#endif
+/*
+ * Since 7.3 cfg80211 hands remain_on_channel, mgmt_tx and probe_peer (was
+ * probe_client) the cookie, instead of the driver returning one, and
+ * cfg80211_probe_status takes a link id
+ */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+#define RWNX_OPS_COOKIE_IN
+#endif
+
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 60)
 #define IEEE80211_MAX_AMPDU_BUF IEEE80211_MAX_AMPDU_BUF_HE
 #define IEEE80211_HE_PHY_CAP6_TRIG_MU_BEAMFORMER_FB \
