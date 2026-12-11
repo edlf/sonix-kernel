@@ -1867,6 +1867,7 @@ void rwnx_probersp_work(struct work_struct *work)
 	desc->host.flags = TXU_CNTRL_MGMT;
 	if (robust)
 		desc->host.flags |= TXU_CNTRL_MGMT_ROBUST;
+	sw_txhdr->mgmt_cookie = (unsigned long)skb;
 #ifdef CONFIG_RWNX_SPLIT_TX_BUF
 	desc->host.packet_len[0] = frame_len;
 #else
@@ -2275,6 +2276,7 @@ netdev_tx_t rwnx_start_monitor_if_xmit(struct sk_buff *skb,
 	desc->host.flags = TXU_CNTRL_MGMT;
 	if (robust)
 		desc->host.flags |= TXU_CNTRL_MGMT_ROBUST;
+	sw_txhdr->mgmt_cookie = *cookie;
 	frame_oft =
 		sizeof(struct rwnx_txhdr) - offsetof(struct rwnx_txhdr, hw_hdr);
 #if 0
@@ -2389,7 +2391,9 @@ int rwnx_start_mgmt_xmit(struct rwnx_vif *vif, struct rwnx_sta *sta,
 	if (!skb)
 		return -ENOMEM;
 
+#ifndef RWNX_OPS_COOKIE_IN
 	*cookie = (unsigned long)skb;
+#endif
 
 	/*
 	 * Move skb->data pointer in order to reserve room for rwnx_txhdr
@@ -2583,7 +2587,7 @@ int rwnx_txdatacfm(void *pthis, void *host_id)
 #endif
 		/* Confirm transmission to CFG80211 */
 		cfg80211_mgmt_tx_status(&sw_txhdr->rwnx_vif->wdev,
-					(unsigned long)skb,
+					sw_txhdr->mgmt_cookie,
 					(skb->data + sw_txhdr->headroom),
 					sw_txhdr->frame_len,
 					rwnx_txst.acknowledged, GFP_ATOMIC);
