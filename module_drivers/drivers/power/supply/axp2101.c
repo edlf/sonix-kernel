@@ -64,7 +64,15 @@
 // power supplies are "axp_battery", "usb" and "ac". The battery has the
 // "charger" file (0 sets the charge current to 0 mA).
 //
-// The interrupt is not used: the state is polled every 500 ms, as on 4.4.
+// The state is polled every 500 ms, as on 4.4. With an interrupt, the PMIC
+// signals only VBUS coming and going, which runs the poll at once:
+//
+//   interrupts = <...>             the IRQ pin (open drain, low active; use
+//                                  a falling edge: it is cleared over I2C,
+//                                  which may not be up yet at resume; and a
+//                                  pull-up, the SoC's if the board has none)
+//   wakeup-source                  VBUS coming or going wakes the system
+//                                  from a suspend (power/wakeup in sysfs)
 //
 // The end of charge voltage is axp_battery's constant_charge_voltage,
 // writable from 4000000 uV up to constant_charge_voltage_max, the battery's
@@ -86,6 +94,7 @@
 #include <linux/clk.h>
 #include <linux/delay.h>
 #include <linux/i2c.h>
+#include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/kernel.h>
 #include <linux/ktime.h>
@@ -95,6 +104,7 @@
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/pm.h>
+#include <linux/pm_wakeup.h>
 #include <linux/power_supply.h>
 #include <linux/reboot.h>
 #include <linux/regmap.h>
@@ -121,7 +131,8 @@
 #define AXP_VBAT_H		0x34	// battery voltage, 14 bits, mV
 #define AXP_TS_H		0x36	// TS pin voltage, 14 bits
 #define AXP_TDIE_H		0x3c	// die temperature, 2 bytes
-#define AXP_IRQ_STATUS0		0x48	// 3 bytes, interrupt status
+#define AXP_IRQ_EN0		0x40	// 3 bytes, interrupt enable (most on at reset)
+#define AXP_IRQ_STATUS0		0x48	// 3 bytes, interrupt status, write 1 to clear
 #define AXP_TS_CTRL		0x50
 #define AXP_TS_VLTF_CHG		0x54	// TS cold threshold while charging
 #define AXP_TS_VHTF_CHG		0x55	// TS hot threshold while charging
@@ -161,6 +172,8 @@
 #define MODULE_EN_CHARGE	BIT(1)
 #define GAUGE_CFG_BROM		BIT(0)
 #define GAUGE_CFG_SRAM		BIT(4)
+#define IRQ1_VBUS_INSERT	BIT(7)	// REG41h / REG49h
+#define IRQ1_VBUS_REMOVE	BIT(6)
 
 #define AXP2101_CHIP_A		0x47	// REG03h with bits 5..4 cleared
 #define AXP2101_CHIP_B		0x4a
@@ -1280,6 +1293,56 @@ requeue:
 	queue_delayed_work(system_freezable_wq, &axp->work, msecs_to_jiffies(POLL_MS));
 }
 
+// Writes LEN registers from REG one at a time, as axp_read() reads them: a
+// bulk write left the IRQ enable and status registers after the first as
+// they were.
+static int axp_write(struct axp2101 *axp, u8 reg, const u8 *buf, u8 len)
+{
+	int i, ret;
+
+	for (i = 0; i < len; i++) {
+		ret = regmap_write(axp->regmap, reg + i, buf[i]);
+		if (ret < 0)
+			return ret;
+	}
+	return 0;
+}
+
+// The IRQ pin: VBUS came or went. The status is cleared until none is left,
+// as the pin, low while any status bit is set, gives an edge only when all
+// are clear; then the poll runs at once. A failed read leaves it to the
+// resume (axp2101_resume() clears the status too).
+static irqreturn_t axp2101_irq(int irq, void *data)
+{
+	struct axp2101 *axp = data;
+	u8 status[3];
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		if (axp_read(axp, AXP_IRQ_STATUS0, status, sizeof(status)) < 0)
+			break;
+		if (!(status[0] | status[1] | status[2]))
+			break;
+		if (axp_write(axp, AXP_IRQ_STATUS0, status, sizeof(status)) < 0)
+			break;
+	}
+
+	pm_wakeup_event(axp->dev, 0);
+	mod_delayed_work(system_freezable_wq, &axp->work, 0);
+	return IRQ_HANDLED;
+}
+
+// Only VBUS insert and remove raise the IRQ pin; the old status is cleared,
+// so that the pin is high before the interrupt is requested.
+static void axp2101_setup_irq(struct axp2101 *axp)
+{
+	static const u8 enable[3] = { 0, IRQ1_VBUS_INSERT | IRQ1_VBUS_REMOVE, 0 };
+	static const u8 clear[3] = { 0xff, 0xff, 0xff };
+
+	axp_write(axp, AXP_IRQ_EN0, enable, sizeof(enable));
+	axp_write(axp, AXP_IRQ_STATUS0, clear, sizeof(clear));
+}
+
 // Turns charging on again if charge_control_limit_max had it off.
 static void axp_charge_release(struct axp2101 *axp)
 {
@@ -1585,6 +1648,14 @@ static int axp2101_probe(struct i2c_client *client)
 		return ret;
 	queue_delayed_work(system_freezable_wq, &axp->work, msecs_to_jiffies(POLL_MS));
 
+	if (client->irq > 0) {
+		axp2101_setup_irq(axp);
+		ret = devm_request_threaded_irq(dev, client->irq, NULL, axp2101_irq,
+						IRQF_ONESHOT, "axp2101", axp);
+		if (ret)
+			return dev_err_probe(dev, ret, "IRQ %d not requested\n", client->irq);
+	}
+
 	// Before the SoC's own power off (the RTC's hibernate), which would
 	// leave the PMIC on.
 	ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_POWER_OFF, SYS_OFF_PRIO_HIGH,
@@ -1607,8 +1678,11 @@ static void axp2101_shutdown(struct i2c_client *client)
 {
 	struct axp2101 *axp = i2c_get_clientdata(client);
 
+	if (client->irq > 0)
+		disable_irq(client->irq);
 	cancel_delayed_work_sync(&axp->work);
 }
+
 // DCDC3 leaves forced PWM for the suspend.
 static int axp2101_suspend(struct device *dev)
 {
@@ -1623,7 +1697,11 @@ static int axp2101_suspend(struct device *dev)
 static int axp2101_resume(struct device *dev)
 {
 	struct axp2101 *axp = dev_get_drvdata(dev);
+	struct i2c_client *client = to_i2c_client(dev);
 
+	// A status the interrupt could not clear keeps the pin low: no edge.
+	if (client->irq > 0)
+		axp2101_setup_irq(axp);
 	if (axp->dcdc3_pwm)
 		regmap_update_bits(axp->regmap, AXP_DCDC_PWM, BIT(4), BIT(4));
 	queue_delayed_work(system_freezable_wq, &axp->work, msecs_to_jiffies(POLL_MS));

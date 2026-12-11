@@ -376,7 +376,15 @@
 	pmic: pmic@34 {
 		compatible = "x-powers,axp2101";
 		reg = <0x34>;
-		/* IRQ on PB23: not used, the driver polls */
+		/*
+		 * IRQ on PB23: VBUS coming or going, which also wakes from a
+		 * suspend. The pin is open drain and the R1 has no pull-up for
+		 * it on the board: PB23's own pull (up) is needed, or the line
+		 * floats low and never gives an edge.
+		 */
+		interrupt-parent = <&gpb>;
+		interrupts = <23 IRQ_TYPE_EDGE_FALLING INGENIC_GPIO_PULLEN>;
+		wakeup-source;
 		monitored-battery = <&battery>;
 #include "hiby_axp2101_charger.dtsi"
 
