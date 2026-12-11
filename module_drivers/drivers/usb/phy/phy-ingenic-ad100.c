@@ -23,7 +23,7 @@
 static struct usb_phy_data *ad100_usb_phy0;
 static unsigned int ad100_port0_set_wakeup;
 
-int ad100_phy_port0_suspend(void)
+int ad100_phy_port0_suspend(void *data)
 {
 	unsigned int value;
 
@@ -55,7 +55,7 @@ int ad100_phy_port0_suspend(void)
 	return 0;
 }
 
-void ad100_phy_port0_resume(void)
+void ad100_phy_port0_resume(void *data)
 {
 	unsigned int value;
 
@@ -82,6 +82,10 @@ static struct syscore_ops ad100_phy_port0_syscore_ops = {
 	.resume = ad100_phy_port0_resume,
 };
 
+static struct syscore ad100_phy_port0_syscore_ops_sc = {
+	.ops = &ad100_phy_port0_syscore_ops,
+};
+
 static int ad100_priv_data_port0_init(struct usb_phy_data *usb_phy)
 {
 	usb_cpm_set_bit(usb_phy, SRBC_USB_SR, CPM_SRBC);
@@ -91,7 +95,7 @@ static int ad100_priv_data_port0_init(struct usb_phy_data *usb_phy)
 	usb_cpm_set_bit(usb_phy, OPCR_SPENDN0_BIT, CPM_OPCR);
 
 	ad100_usb_phy0 = usb_phy;
-	register_syscore_ops(&ad100_phy_port0_syscore_ops);
+	register_syscore(&ad100_phy_port0_syscore_ops_sc);
 	return 0;
 }
 
@@ -169,7 +173,7 @@ struct usb_phy_priv usb0_phy_ad100_priv = {
 static struct usb_phy_data *ad100_usb_phy1;
 static unsigned int ad100_port1_set_wakeup;
 
-int ad100_phy_port1_suspend(void)
+int ad100_phy_port1_suspend(void *data)
 {
 	unsigned int value;
 
@@ -194,7 +198,7 @@ int ad100_phy_port1_suspend(void)
 	return 0;
 }
 
-void ad100_phy_port1_resume(void)
+void ad100_phy_port1_resume(void *data)
 {
 	unsigned int value;
 
@@ -214,6 +218,10 @@ static struct syscore_ops ad100_phy_port1_syscore_ops = {
 	.resume = ad100_phy_port1_resume,
 };
 
+static struct syscore ad100_phy_port1_syscore_ops_sc = {
+	.ops = &ad100_phy_port1_syscore_ops,
+};
+
 static int ad100_priv_data_port1_init(struct usb_phy_data *usb_phy)
 {
 	usb_cpm_set_bit(usb_phy, SRBC_USB1_SR, CPM_SRBC);
@@ -223,7 +231,7 @@ static int ad100_priv_data_port1_init(struct usb_phy_data *usb_phy)
 	usb_cpm_set_bit(usb_phy, OPCR_SPENDN1_BIT, CPM_OPCR);
 
 	ad100_usb_phy1 = usb_phy;
-	register_syscore_ops(&ad100_phy_port1_syscore_ops);
+	register_syscore(&ad100_phy_port1_syscore_ops_sc);
 	return 0;
 }
 

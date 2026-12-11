@@ -136,7 +136,7 @@ static inline int __init mips_sc_probe(void)
 	c->scache.flags &= ~MIPS_CACHE_NOT_PRESENT;
 
 	scache_size = c->scache.ways * c->scache.sets * c->scache.linesz;
-	write_c0_ecc(0x0);
+	write_c0_errctl(0x0);
 
 	r4k_blast_scache_setup();
 	return 1;

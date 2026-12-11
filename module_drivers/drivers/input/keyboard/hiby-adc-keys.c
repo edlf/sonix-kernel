@@ -90,7 +90,7 @@ static void hiby_adc_key_click(struct input_dev *input, unsigned int code)
 // A single press of a multi-function key.
 static void hiby_adc_keys_timer(struct timer_list *t)
 {
-	struct hiby_adc_keys *kbd = from_timer(kbd, t, timer);
+	struct hiby_adc_keys *kbd = timer_container_of(kbd, t, timer);
 	unsigned long flags;
 
 	spin_lock_irqsave(&kbd->lock, flags);
@@ -122,7 +122,7 @@ static void hiby_adc_keys_poll(struct input_dev *input)
 	spin_lock_irqsave(&kbd->lock, flags);
 	if (idx >= 0 && kbd->click_pending && idx == kbd->click_key) {
 		// The second press of a multi-function key.
-		del_timer(&kbd->timer);
+		timer_delete(&kbd->timer);
 		kbd->click_pending = false;
 		if (kbd->keys[idx].reuse_code)
 			hiby_adc_key_click(input, kbd->keys[idx].reuse_code);
@@ -152,7 +152,7 @@ static void hiby_adc_keys_close(struct input_dev *input)
 {
 	struct hiby_adc_keys *kbd = input_get_drvdata(input);
 
-	del_timer_sync(&kbd->timer);
+	timer_delete_sync(&kbd->timer);
 	kbd->click_pending = false;
 	if (kbd->last >= 0 && !kbd->keys[kbd->last].multifunc) {
 		input_report_key(input, kbd->keys[kbd->last].code, 0);
@@ -217,7 +217,7 @@ static void hiby_adc_keys_stop_timer(void *data)
 {
 	struct hiby_adc_keys *kbd = data;
 
-	del_timer_sync(&kbd->timer);
+	timer_delete_sync(&kbd->timer);
 }
 
 static int hiby_adc_keys_probe(struct platform_device *pdev)

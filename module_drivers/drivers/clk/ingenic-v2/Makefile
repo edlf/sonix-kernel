@@ -1,30 +1,30 @@
 
 ifdef CONFIG_CLK_X2000
-	EXTRA_CFLAGS += -DCLK_PLL_V1
+	ccflags-y += -DCLK_PLL_V1
 	CLK_PLL_V1 := y
 endif
 ifdef CONFIG_CLK_X2100
-	EXTRA_CFLAGS += -DCLK_PLL_V1
+	ccflags-y += -DCLK_PLL_V1
 	CLK_PLL_V1 := y
 endif
 ifdef CONFIG_CLK_M300
-	EXTRA_CFLAGS += -DCLK_PLL_V1
+	ccflags-y += -DCLK_PLL_V1
 	CLK_PLL_V1 := y
 endif
 ifdef CONFIG_CLK_X1600
-	EXTRA_CFLAGS += -DCLK_PLL_V2
+	ccflags-y += -DCLK_PLL_V2
 	CLK_PLL_V2 := y
 endif
 ifdef CONFIG_CLK_X2500
-	EXTRA_CFLAGS += -DCLK_PLL_V2
+	ccflags-y += -DCLK_PLL_V2
 	CLK_PLL_V2 := y
 endif
 ifdef CONFIG_CLK_X2600
-	EXTRA_CFLAGS += -DCLK_PLL_V2
+	ccflags-y += -DCLK_PLL_V2
 	CLK_PLL_V2 := y
 endif
 ifdef CONFIG_CLK_AD100
-	EXTRA_CFLAGS += -DCLK_PLL_V2
+	ccflags-y += -DCLK_PLL_V2
 	CLK_PLL_V2 := y
 endif
 

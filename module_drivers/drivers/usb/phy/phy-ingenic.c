@@ -698,7 +698,7 @@ static int ingenic_usb_phy_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int ingenic_usb_phy_remove(struct platform_device *pdev)
+static void ingenic_usb_phy_remove(struct platform_device *pdev)
 {
 	struct usb_phy_data *usb_phy = platform_get_drvdata(pdev);
 
@@ -721,8 +721,6 @@ static int ingenic_usb_phy_remove(struct platform_device *pdev)
 	if (!usb_phy->disable_sw_switch_id) {
 		device_remove_node(usb_phy->dev, usb_phy_attributes);
 	}
-
-	return 0;
 }
 
 #ifdef CONFIG_PM

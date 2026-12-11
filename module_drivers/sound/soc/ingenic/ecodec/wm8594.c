@@ -565,7 +565,7 @@ static int wm8594_set_dai_fmt(struct snd_soc_dai *component_dai,
 	u16 adc_ctrl3 = wm8594_read(component, WM8594_ADC_CTRL3) & ~0x1;
 
 	switch (fmt & SND_SOC_DAIFMT_MASTER_MASK) {
-		case SND_SOC_DAIFMT_CBM_CFM:
+		case SND_SOC_DAIFMT_CBP_CFP:
 #ifndef CONFIG_SND_ASOC_INGENIC_SHARE_CLK
 			dac1_ctrl3 |= 0x0001;
 			dac2_ctrl3 |= 0x0001;
@@ -587,10 +587,10 @@ static int wm8594_set_dai_fmt(struct snd_soc_dai *component_dai,
 #endif
 			break;
 
-		case SND_SOC_DAIFMT_CBS_CFM:
+		case SND_SOC_DAIFMT_CBC_CFP:
 			break;
 
-		case SND_SOC_DAIFMT_CBS_CFS:
+		case SND_SOC_DAIFMT_CBC_CFC:
 			break;
 		default:
 			return -EINVAL;

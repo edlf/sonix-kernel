@@ -417,7 +417,7 @@ static void ingenic_pcm_quiet_work(struct work_struct *work)
 	struct snd_pcm_substream *substream = prtd->substream;
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct snd_soc_pcm_runtime *rtd = snd_pcm_substream_chip(substream);
-	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
 	struct ingenic_pcm_playback_hooks hooks = ingenic_pcm_hooks();
 	unsigned int size = snd_pcm_lib_buffer_bytes(substream);
 	unsigned long deadline = jiffies + msecs_to_jiffies(prtd->quiet_wait_ms);
@@ -485,7 +485,7 @@ static int ingenic_pcm_hw_params(struct snd_soc_component *component, struct snd
 	struct snd_pcm_substream *pcm_substream = substream;
 	struct snd_soc_pcm_runtime *rtd = snd_pcm_substream_chip(substream);
 	struct ingenic_pcm_runtime_data *prtd = substream_to_prtd(substream);
-	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
 	struct snd_dmaengine_dai_dma_data *dma_data = snd_soc_dai_get_dma_data(cpu_dai, substream);
 	struct dma_slave_config slave_config;
 	int ret;
@@ -564,7 +564,7 @@ static void ingenic_pcm_dma_complete(void *data)
 
 	if (!atomic_dec_if_positive(&prtd->wait_stopdma)) {
 		struct snd_soc_pcm_runtime *rtd = snd_pcm_substream_chip(substream);
-		struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
+		struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
 		dmaengine_terminate_all(prtd->dma_chan);
 		if (cpu_dai->driver->ops->trigger) {
 			cpu_dai->driver->ops->trigger(substream, SNDRV_PCM_TRIGGER_STOP, cpu_dai);
@@ -782,7 +782,7 @@ static void stopdma_delayed_work(struct work_struct *work)
 	DMA_SUBSTREAM_MSG(prtd->substream, "%s delayed work stop dma %d\n", __func__, atomic_read(&prtd->wait_stopdma));
 	if (!atomic_dec_if_positive(&prtd->wait_stopdma)) {
 		struct snd_soc_pcm_runtime *rtd = snd_pcm_substream_chip(prtd->substream);
-		struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
+		struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
 		dmaengine_terminate_all(prtd->dma_chan);
 		if (cpu_dai->driver->ops->trigger) {
 			cpu_dai->driver->ops->trigger(prtd->substream, SNDRV_PCM_TRIGGER_STOP, cpu_dai);
@@ -815,7 +815,7 @@ static int ingenic_pcm_open(struct snd_soc_component *component, struct snd_pcm_
 		}
 	} else {
 		int i;
-		struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
+		struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
 		dma_data = snd_soc_dai_get_dma_data(cpu_dai, substream);
 		memset(&hw, 0, sizeof(hw));
 		hw.buffer_bytes_max = INGENIC_DMA_BUFFERSIZE_MAX;

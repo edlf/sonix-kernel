@@ -87,12 +87,12 @@ static const struct rfkill_ops hiby_bt_rfkill_ops = {
 	.set_block = hiby_bt_set_block,
 };
 
-static int hiby_bt_match_mmc_host(struct device *dev, void *data)
+static int hiby_bt_match_mmc_host(struct device *dev, const void *data)
 {
 	return dev->class && !strcmp(dev->class->name, "mmc_host");
 }
 
-static int hiby_bt_match_any(struct device *dev, void *data)
+static int hiby_bt_match_any(struct device *dev, const void *data)
 {
 	return 1;
 }

@@ -166,9 +166,9 @@ static int ingenic_baic_set_dai_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 	}
 
 	switch (fmt & SND_SOC_DAIFMT_MASTER_MASK) {
-		case SND_SOC_DAIFMT_CBS_CFS:
+		case SND_SOC_DAIFMT_CBC_CFC:
 			break;
-		case SND_SOC_DAIFMT_CBM_CFM:    /* codec clk provider & frame provider */
+		case SND_SOC_DAIFMT_CBP_CFP:    /* codec clk provider & frame provider */
 			baic_cfg |= BAICCFG_MASTER;
 			frame_master = true;
 			break;

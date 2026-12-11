@@ -427,7 +427,7 @@ err_free :
 
 }
 
-static int ingenic_adc_aux_remove(struct platform_device *pdev)
+static void ingenic_adc_aux_remove(struct platform_device *pdev)
 {
 	struct ingenic_adc_aux *ingenic_adc_aux = platform_get_drvdata(pdev);
 
@@ -442,8 +442,6 @@ static int ingenic_adc_aux_remove(struct platform_device *pdev)
 	iounmap(ingenic_adc_aux->base);
 	release_mem_region(ingenic_adc_aux->mem->start, resource_size(ingenic_adc_aux->mem));
 	kfree(ingenic_adc_aux);
-
-	return 0;
 }
 
 static struct platform_driver ingenic_adc_aux_driver = {

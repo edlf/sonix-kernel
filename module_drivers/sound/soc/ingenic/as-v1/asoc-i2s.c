@@ -112,11 +112,11 @@ static int ingenic_set_dai_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 	}
 
 	switch (fmt & SND_SOC_DAIFMT_MASTER_MASK) {
-		case SND_SOC_DAIFMT_CBM_CFM:    /*sync and bit clk (codec master : i2s slave)*/
+		case SND_SOC_DAIFMT_CBP_CFP:    /*sync and bit clk (codec master : i2s slave)*/
 			__i2s_bclk_input(aic);
 			__i2s_sync_input(aic);
 			break;
-		case SND_SOC_DAIFMT_CBS_CFM:
+		case SND_SOC_DAIFMT_CBC_CFP:
 			__i2s_bclk_output(aic);
 			__i2s_sync_output(aic);
 			break;

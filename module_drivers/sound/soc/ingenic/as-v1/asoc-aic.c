@@ -326,7 +326,7 @@ static int ingenic_aic_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int ingenic_aic_remove(struct platform_device *pdev)
+static void ingenic_aic_remove(struct platform_device *pdev)
 {
 	struct ingenic_aic *ingenic_aic = platform_get_drvdata(pdev);
 	int i;
@@ -334,7 +334,7 @@ static int ingenic_aic_remove(struct platform_device *pdev)
 	ingenic_dma_pcm_unregister(ingenic_aic->ingenic_pcm);
 
 	if (!ingenic_aic) {
-		return 0;
+		return;
 	}
 
 	for (i = 0; i < ingenic_aic->subdevs; i++) {
@@ -347,13 +347,11 @@ static int ingenic_aic_remove(struct platform_device *pdev)
 		if (ingenic_aic->priv[i].clk_mode == AIC_CLOCK_GATE || ingenic_aic->priv[i].clk_mode == AIC_CLOCK_CE) {
 			struct clk *clk = devm_clk_get(&pdev->dev, ingenic_aic->priv[i].clk_name);
 			if (IS_ERR(clk)) {
-				return PTR_ERR(clk);
+				continue;
 			}
 			clk_disable_unprepare(clk);
 		}
 	}
-
-	return 0;
 }
 
 #ifdef CONFIG_PM

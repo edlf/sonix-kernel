@@ -281,7 +281,7 @@ struct pci_driver {
 	void (*resume)(struct pci_dev *dev);	/* Device woken up */
 };
 
-#define MODULE_DEVICE_TABLE(type, name)
+#define MODULE_DEVICE_TABLE(type, name);
 #define PCI_ANY_ID (~0)
 
 /* compatpci.c */

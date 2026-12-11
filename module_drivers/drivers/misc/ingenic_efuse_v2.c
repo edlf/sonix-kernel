@@ -843,7 +843,7 @@ err_free_efuse:
 	return ret;
 }
 
-static int jz_efuse_remove(struct platform_device *dev)
+static void jz_efuse_remove(struct platform_device *dev)
 {
 	struct jz_efuse *efuse = platform_get_drvdata(dev);
 
@@ -851,12 +851,10 @@ static int jz_efuse_remove(struct platform_device *dev)
 	misc_deregister(&efuse->mdev);
 #ifdef CONFIG_INGENIC_EFUSE_V2_WRITABLE
 	dev_info(efuse->dev, "del vddq_protect_timer!\n");
-	del_timer(&efuse->vddq_protect_timer);
+	timer_delete(&efuse->vddq_protect_timer);
 #endif
 	iounmap(efuse->iomem);
 	kfree(efuse);
-
-	return 0;
 }
 
 static const struct of_device_id efuse_of_match[] = {

@@ -153,7 +153,7 @@ static int ingenic_as_dma_open(struct snd_soc_component *component, struct snd_p
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
 	struct snd_pcm_runtime *runtime = substream->runtime;
-	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
 	struct ingenic_as_dma *as_dma = snd_soc_component_get_drvdata(component);
 	struct ingenic_as_dma_runtime *prtd = NULL;
 	struct snd_pcm_hardware pcm_hardware = ingenic_as_dma_pcm_hardware;
@@ -216,7 +216,7 @@ static int ingenic_as_dma_close(struct snd_soc_component *component, struct snd_
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
 	struct ingenic_as_dma_runtime *prtd = substream_to_prtd(substream);
-	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
 	struct ingenic_as_dma *as_dma = snd_soc_component_get_drvdata(component);
 
 	DMA_DEBUG_MSG("enter %s[dai%d substream = %s] process is \"%s\" (pid %i)\n",
@@ -350,7 +350,7 @@ static int ingenic_as_dma_hw_params(struct snd_soc_component *component, struct 
                                     struct snd_pcm_hw_params *params)
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
 	struct ingenic_as_dma_runtime *prtd = substream_to_prtd(substream);
 	struct ingenic_as_dma *as_dma = prtd->as_dma;
 	bool is_out = substream->stream == SNDRV_PCM_STREAM_PLAYBACK ? true : false;
@@ -523,7 +523,7 @@ static int ingenic_as_dma_stop(struct ingenic_as_dma *as_dma, int dev_id)
 static int ingenic_as_dma_dmic_and_amic_sync_trigger(struct snd_soc_component *component, struct snd_pcm_substream *substream, int cmd)
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
 	struct ingenic_as_dma *as_dma = snd_soc_component_get_drvdata(component);
 	int ret;
 	static int dmic_arrive = 0, amic_arrive = 0;
@@ -593,7 +593,7 @@ static int ingenic_as_dma_dmic_and_amic_sync_trigger(struct snd_soc_component *c
 static int ingenic_as_dma_trigger(struct snd_soc_component *component, struct snd_pcm_substream *substream, int cmd)
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
 	struct ingenic_as_dma *as_dma = snd_soc_component_get_drvdata(component);
 
 	switch (cmd) {

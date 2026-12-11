@@ -23,7 +23,7 @@
 static struct usb_phy_data *x1600_usb_phy;
 static unsigned int x1600_set_wakeup;
 
-int x1600_phy_suspend(void)
+int x1600_phy_suspend(void *data)
 {
 	unsigned int value;
 
@@ -55,7 +55,7 @@ int x1600_phy_suspend(void)
 	return 0;
 }
 
-void x1600_phy_resume(void)
+void x1600_phy_resume(void *data)
 {
 	unsigned int value;
 
@@ -83,6 +83,10 @@ static struct syscore_ops x1600_phy_syscore_ops = {
 	.resume = x1600_phy_resume,
 };
 
+static struct syscore x1600_phy_syscore_ops_sc = {
+	.ops = &x1600_phy_syscore_ops,
+};
+
 static int x1600_priv_data_init(struct usb_phy_data *usb_phy)
 {
 	/* reset usb */
@@ -93,7 +97,7 @@ static int x1600_priv_data_init(struct usb_phy_data *usb_phy)
 	usb_cpm_set_bit(usb_phy, OPCR_SPENDN0_BIT, CPM_OPCR);
 
 	x1600_usb_phy = usb_phy;
-	register_syscore_ops(&x1600_phy_syscore_ops);
+	register_syscore(&x1600_phy_syscore_ops_sc);
 
 	return 0;
 }

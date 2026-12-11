@@ -1585,7 +1585,7 @@ static int ingenicfb_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int ingenicfb_remove(struct platform_device *pdev)
+static void ingenicfb_remove(struct platform_device *pdev)
 {
 	struct ingenicfb_device *fbdev = platform_get_drvdata(pdev);
 
@@ -1609,8 +1609,6 @@ static int ingenicfb_remove(struct platform_device *pdev)
 	unregister_framebuffer(fbdev->fb);
 	ingenicfb_release_vidmem(fbdev);
 	framebuffer_release(fbdev->fb);
-
-	return 0;
 }
 
 static void ingenicfb_shutdown(struct platform_device *pdev)

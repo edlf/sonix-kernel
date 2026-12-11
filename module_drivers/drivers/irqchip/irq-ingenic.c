@@ -111,7 +111,7 @@ static int __init ingenic_intc_of_init(struct device_node *node, unsigned num_ch
 	intc_base = ioremap(res.start,
 	                    ((num_chips - 1) * PART_OFF) + 0x14);
 
-	domain = irq_domain_add_legacy(node, num_chips * 32, XBURST_SOC_IRQ_BASE, 0,
+	domain = irq_domain_create_legacy(of_fwnode_handle(node), num_chips * 32, XBURST_SOC_IRQ_BASE, 0,
 	                               &irq_domain_simple_ops, NULL);
 	if (!domain) {
 		pr_warn("unable to register IRQ domain\n");

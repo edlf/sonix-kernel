@@ -349,7 +349,6 @@ static int ingenic_pwm_request(struct pwm_chip *chip, struct pwm_device *pwm)
 	ingenic_pwm->debug_pwm[channel] = pwm;
 	ingenic_chan = &ingenic_pwm->chan[channel];
 	ingenic_chan->clk_in = clk_get_rate(ingenic_pwm->clk_pwm);
-	pwm_set_chip_data(pwm, ingenic_chan);
 	return 0;
 }
 
@@ -524,9 +523,9 @@ static int ingenic_pwm_config(struct pwm_chip *chip, struct pwm_device *pwm,
 			         DMA_PREP_INTERRUPT | DMA_CTRL_ACK);
 		} else {
 			sg_init_one(ingenic_chan->sg, ingenic_chan->buffer, ingenic_chan->sg_pwm_num * 4);
-			if (dma_map_sg(ingenic_pwm->chip.dev,
+			if (dma_map_sg(pwmchip_parent(ingenic_pwm->chip),
 			               ingenic_chan->sg, 1, DMA_TO_DEVICE) != 1) {
-				dev_err(ingenic_pwm->chip.dev, "dma_map_sg tx error\n");
+				dev_err(pwmchip_parent(ingenic_pwm->chip), "dma_map_sg tx error\n");
 			}
 
 			txdesc = dmaengine_prep_slave_sg(txchan,
@@ -536,7 +535,7 @@ static int ingenic_pwm_config(struct pwm_chip *chip, struct pwm_device *pwm,
 			                                 DMA_PREP_INTERRUPT | DMA_CTRL_ACK);
 		}
 		if (!txdesc) {
-			dev_err(ingenic_pwm->chip.dev, "PWM request dma desc failed");
+			dev_err(pwmchip_parent(ingenic_pwm->chip), "PWM request dma desc failed");
 		}
 
 		txdesc->callback = dma_tx_callback;
@@ -597,7 +596,7 @@ static void ingenic_pwm_disable(struct pwm_chip *chip, struct pwm_device *pwm)
 		dmaengine_terminate_all(ingenic_chan->dma_chan);
 
 		if (ingenic_chan->mode == DMA_MODE_SG) {
-			dma_unmap_sg(ingenic_pwm->chip.dev, ingenic_chan->sg, 1, DMA_TO_DEVICE);
+			dma_unmap_sg(pwmchip_parent(ingenic_pwm->chip), ingenic_chan->sg, 1, DMA_TO_DEVICE);
 		}
 
 		//pwm_dma_under_irq_disable(ingenic_pwm,channel);
@@ -679,7 +678,6 @@ static const struct pwm_ops ingenic_pwm_ops = {
 	.request = ingenic_pwm_request,
 	.free = ingenic_pwm_free,
 	.apply = ingenic_pwm_apply,
-	.owner = THIS_MODULE,
 };
 
 static ssize_t pwm_enable_show(struct device *dev, struct device_attribute *attr, char *buf)
@@ -766,8 +764,7 @@ static ssize_t pwm_channel_store(struct device *dev, struct device_attribute *at
 	}
 	pwm_id = simple_strtoul(str, (char **)&str, 10);
 	//find the correct PWM device from the PWM device array
-	struct pwm_chip *chip = dev_get_drvdata(dev);
-	pwm = &chip->pwms[pwm_id];
+	pwm = &ingenic_pwm->chip->pwms[pwm_id];
 
 	if (IS_ERR(pwm)) {
 		printk("unable to request pwm\n");
@@ -806,7 +803,7 @@ static ssize_t pwm_show_requested_channel(struct device *dev, struct device_attr
 	int ret = 0;
 
 	for (i = 0; i < ingenic_pwm->chip_priv->npwm ; i++) {
-		if (ingenic_pwm->debug_pwm[i] == &(ingenic_pwm->chip.pwms[i])) {
+		if (ingenic_pwm->debug_pwm[i] == &ingenic_pwm->chip->pwms[i]) {
 			ret += sprintf(buf + ret, "ch: %02d requested\n", i);
 		} else {
 			ret += sprintf(buf + ret, "ch: %02d unrequested\n", i);
@@ -1211,13 +1208,14 @@ static int ingenic_pwm_probe(struct platform_device *pdev)
 		}
 	}
 
-	chip->chip.dev = &pdev->dev;
-	chip->chip.ops = &ingenic_pwm_ops;
-	chip->chip.base = 0;
-	chip->chip.npwm = chip->chip_priv->npwm;
+	chip->chip = devm_pwmchip_alloc(&pdev->dev, chip->chip_priv->npwm, 0);
+	if (IS_ERR(chip->chip))
+		return PTR_ERR(chip->chip);
+	pwmchip_set_drvdata(chip->chip, chip);
+	chip->chip->ops = &ingenic_pwm_ops;
 	chip->phys = res->start;
 
-	ret = pwmchip_add(&chip->chip);
+	ret = pwmchip_add(chip->chip);
 	if (ret < 0) {
 		devm_kfree(&pdev->dev, chip);
 		return ret;
@@ -1228,7 +1226,7 @@ static int ingenic_pwm_probe(struct platform_device *pdev)
 		dma_cap_zero(mask);
 		dma_cap_set(DMA_SLAVE, mask);
 
-		for (i = 0; i < chip->chip.npwm; i++) {
+		for (i = 0; i < chip->chip->npwm; i++) {
 			chip->chan[i].id = i;
 			chip->chan[i].chip = chip;
 			sprintf(str, "%d", i);
@@ -1278,21 +1276,20 @@ err_1:
 	return err;
 }
 
-static int ingenic_pwm_remove(struct platform_device *pdev)
+static void ingenic_pwm_remove(struct platform_device *pdev)
 {
 	struct ingenic_pwm_chip *chip;
 	chip = platform_get_drvdata(pdev);
 	if (!chip) {
-		return -ENODEV;
+		return;
 	}
 
-	pwmchip_remove(&chip->chip);
+	pwmchip_remove(chip->chip);
 	devm_clk_put(&pdev->dev, chip->clk_pwm);
 	devm_clk_put(&pdev->dev, chip->clk_gate);
 	devm_kfree(&pdev->dev, chip->debug_pwm);
 	devm_kfree(&pdev->dev, chip->chan);
 	devm_kfree(&pdev->dev, chip);
-	return 0;
 }
 
 #ifdef CONFIG_PM_SLEEP
@@ -1307,12 +1304,8 @@ static int ingenic_pwm_suspend(struct device *dev)
 	 * passed to pwm_config() next time.
 	 */
 	for (i = 0; i < chip->chip_priv->npwm; ++i) {
-		struct pwm_device *pwm = &chip->chip.pwms[i];
-		struct ingenic_pwm_channel *chan = pwm_get_chip_data(pwm);
+		struct ingenic_pwm_chan *chan = &chip->chan[i];
 
-		if (!chan) {
-			continue;
-		}
 		chan->period_ns = 0;
 		chan->duty_ns = 0;
 	}

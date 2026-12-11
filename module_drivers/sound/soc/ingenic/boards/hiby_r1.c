@@ -291,9 +291,9 @@ static const struct snd_kcontrol_new hiby_r1_controls[] = {
 // DSD path takes the port's data instead, as upstream's DoP DAI sets it.
 static int hiby_r1_prepare(struct snd_pcm_substream *substream)
 {
-	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
 	struct hiby_r1 *r1 = snd_soc_card_get_drvdata(rtd->card);
-	struct snd_soc_component *codec = asoc_rtd_to_codec(rtd, 0)->component;
+	struct snd_soc_component *codec = snd_soc_rtd_to_codec(rtd, 0)->component;
 	unsigned int rate = substream->runtime->rate;
 	unsigned int speed;
 	bool dop;
@@ -357,9 +357,9 @@ static int hiby_r1_prepare(struct snd_pcm_substream *substream)
 // DAPM mute of its own, so a DoP stream is muted here.
 static int hiby_r1_hw_free(struct snd_pcm_substream *substream)
 {
-	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
 	struct hiby_r1 *r1 = snd_soc_card_get_drvdata(rtd->card);
-	struct snd_soc_component *codec = asoc_rtd_to_codec(rtd, 0)->component;
+	struct snd_soc_component *codec = snd_soc_rtd_to_codec(rtd, 0)->component;
 	bool dop;
 
 	mutex_lock(&r1->lock);
@@ -377,7 +377,7 @@ static int hiby_r1_hw_free(struct snd_pcm_substream *substream)
 // own constraint keeps the list.
 static int hiby_r1_link_init(struct snd_soc_pcm_runtime *rtd)
 {
-	struct snd_soc_dai_driver *drv = asoc_rtd_to_cpu(rtd, 0)->driver;
+	struct snd_soc_dai_driver *drv = snd_soc_rtd_to_cpu(rtd, 0)->driver;
 
 	drv->playback.rates = SNDRV_PCM_RATE_CONTINUOUS;
 	drv->playback.rate_min = 8000;
@@ -508,7 +508,7 @@ static int hiby_r1_late_probe(struct snd_soc_card *card)
 	if (!rtd)
 		return -EINVAL;
 	mutex_lock(&r1->lock);
-	r1->codec = asoc_rtd_to_codec(rtd, 0)->component;
+	r1->codec = snd_soc_rtd_to_codec(rtd, 0)->component;
 	pm_runtime_set_autosuspend_delay(r1->codec->dev, rtd->pmdown_time + 1000);
 	hiby_r1_write_volume(r1, HIBY_R1_LEFT);
 	hiby_r1_write_volume(r1, HIBY_R1_RIGHT);
@@ -526,9 +526,9 @@ static int hiby_r1_late_probe(struct snd_soc_card *card)
 static int hiby_r1_hw_params(struct snd_pcm_substream *substream,
 			     struct snd_pcm_hw_params *params)
 {
-	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
-	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
-	struct snd_soc_dai *codec_dai = asoc_rtd_to_codec(rtd, 0);
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
 	unsigned int rate = params_rate(params);
 	unsigned int mclk = MCLK_44K1 % rate ? MCLK_48K : MCLK_44K1;
 	unsigned int div;
@@ -539,7 +539,7 @@ static int hiby_r1_hw_params(struct snd_pcm_substream *substream,
 
 	// The X1600's I2S: master (its driver takes CBS_CFM for that).
 	ret = snd_soc_dai_set_fmt(cpu_dai, SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF |
-				  SND_SOC_DAIFMT_CBS_CFM);
+				  SND_SOC_DAIFMT_CBC_CFP);
 	if (ret)
 		return ret;
 	ret = snd_soc_dai_set_sysclk(cpu_dai, INGENIC_I2S_PLAYBACK, mclk, SND_SOC_CLOCK_OUT);
@@ -563,7 +563,7 @@ static int hiby_r1_hw_params(struct snd_pcm_substream *substream,
 	if (ret)
 		return ret;
 	return snd_soc_dai_set_fmt(codec_dai, SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF |
-				   SND_SOC_DAIFMT_CBS_CFS);
+				   SND_SOC_DAIFMT_CBC_CFC);
 }
 
 static const struct snd_soc_ops hiby_r1_ops = {

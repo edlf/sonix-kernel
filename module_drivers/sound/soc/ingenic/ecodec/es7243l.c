@@ -309,10 +309,10 @@ static int es7243l_set_dai_fmt(struct snd_soc_dai *codec_dai, unsigned int fmt)
 
 		/* set master/slave audio interface */
 		switch (fmt & SND_SOC_DAIFMT_MASTER_MASK) {
-			case SND_SOC_DAIFMT_CBM_CFM:    // MASTER MODE
+			case SND_SOC_DAIFMT_CBP_CFP:    // MASTER MODE
 				iface |= 0x40;
 				break;
-			case SND_SOC_DAIFMT_CBS_CFS:    // SLAVE MODE
+			case SND_SOC_DAIFMT_CBC_CFC:    // SLAVE MODE
 				iface &= 0xbf;
 				break;
 			default:

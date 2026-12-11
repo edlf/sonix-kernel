@@ -460,7 +460,7 @@ err_free:
 	return ret;
 }
 
-static int ingenic_adc_remove(struct platform_device *pdev)
+static void ingenic_adc_remove(struct platform_device *pdev)
 {
 	struct ingenic_adc *adc = platform_get_drvdata(pdev);
 
@@ -480,8 +480,6 @@ static int ingenic_adc_remove(struct platform_device *pdev)
 	kfree(adc->aux_res_ptr);
 	kfree(adc->adc_cells);
 	kfree(adc);
-
-	return 0;
 }
 
 static const struct ingenic_adc_priv x1600_adc_priv[] = {

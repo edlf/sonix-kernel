@@ -208,7 +208,7 @@ static const struct of_device_id ingenic_wdt_of_matches[] = {
 	{ .compatible = "ingenic,watchdog", },
 	{ /* sentinel */ }
 };
-MODULE_DEVICE_TABLE(of, ingenic_wdt_of_matches)
+MODULE_DEVICE_TABLE(of, ingenic_wdt_of_matches);
 #endif
 
 static ssize_t watchdog_cmd_set(struct file *file, const char __user *buffer, size_t count, loff_t *f_pos);

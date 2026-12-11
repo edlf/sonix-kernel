@@ -40,7 +40,7 @@ static const unsigned int breathing_table[BREATHING_STEPS] = {
 
 static void led_breathing_function(struct timer_list *t)
 {
-	struct breathing_trig_data *data = from_timer(data, t, timer);
+	struct breathing_trig_data *data = timer_container_of(data, t, timer);
 	struct led_classdev *led_cdev = data->led_cdev;
 	unsigned int bpm = READ_ONCE(data->breaths_per_min);
 	unsigned long brightness, delay_ms;

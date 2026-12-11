@@ -855,12 +855,11 @@ static int hiby_panel_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int hiby_panel_remove(struct platform_device *pdev)
+static void hiby_panel_remove(struct platform_device *pdev)
 {
 	struct hiby_panel *p = platform_get_drvdata(pdev);
 
 	hiby_panel_set_power(p->lcd, FB_BLANK_POWERDOWN);
-	return 0;
 }
 
 /* Halt and power-off turn the panel off (firmware 2.0's reboot notifier) */

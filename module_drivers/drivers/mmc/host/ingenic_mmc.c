@@ -318,7 +318,7 @@ static void ingenic_mmc_data_done(struct ingenic_mmc_host *host)
 		dev_err(host->dev, "error when request done\n");
 	}
 
-	del_timer_sync(&host->request_timer);
+	timer_delete_sync(&host->request_timer);
 	ingenic_mmc_request_done(host);
 }
 
@@ -358,7 +358,7 @@ start:
 		ingenic_mmc_command_done(host, mrq->cmd);
 		if (!data) {
 			host->state = STATE_IDLE;
-			del_timer_sync(&host->request_timer);
+			timer_delete_sync(&host->request_timer);
 			ingenic_mmc_request_done(host);
 			break;
 		}
@@ -422,7 +422,7 @@ start:
 			data->bytes_xfered = 0;
 			/* Whether should we stop DMA here? */
 		}
-		del_timer_sync(&host->request_timer);
+		timer_delete_sync(&host->request_timer);
 		host->state = STATE_IDLE;
 		ingenic_mmc_request_done(host);
 		break;
@@ -479,7 +479,7 @@ start:
 			host->cmd->error = -1;
 			host->cmd->retries = 1;
 			host->data->bytes_xfered = 0;
-			del_timer_sync(&host->request_timer);
+			timer_delete_sync(&host->request_timer);
 			host->state = STATE_IDLE;
 			ingenic_mmc_request_done(host);
 			goto out;
@@ -798,7 +798,7 @@ static void ingenic_mmc_data_start(struct ingenic_mmc_host *host, struct mmc_dat
 	if (is_pio_mode(host)) {
 		pio_trans_start(host, data);
 		pio_trans_done(host, data);
-		del_timer_sync(&host->request_timer);
+		timer_delete_sync(&host->request_timer);
 		if (!(host->pdata->pio_mode)) {
 			disable_pio_mode(host);
 		}
@@ -843,13 +843,13 @@ static void ingenic_mmc_command_start(struct ingenic_mmc_host *host, struct mmc_
 	if (is_pio_mode(host)) {
 		if (wait_cmd_response(host) < 0) {
 			cmd->error = -ETIMEDOUT;
-			del_timer_sync(&host->request_timer);
+			timer_delete_sync(&host->request_timer);
 			ingenic_mmc_request_done(host);
 			return;
 		}
 		ingenic_mmc_command_done(host, host->cmd);
 		if (!host->data) {
-			del_timer_sync(&host->request_timer);
+			timer_delete_sync(&host->request_timer);
 			ingenic_mmc_request_done(host);
 		}
 	}
@@ -914,7 +914,7 @@ static void ingenic_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 
 static void ingenic_mmc_request_timeout(struct timer_list *t)
 {
-	struct ingenic_mmc_host *host = from_timer(host, t, request_timer);
+	struct ingenic_mmc_host *host = timer_container_of(host, t, request_timer);
 	unsigned int status = msc_readl(host, STAT);
 	if (host->timeout_cnt++ < (3000 / TIMEOUT_PERIOD)) {
 		dev_warn(host->dev, "timeout %dms op:%d %s sz:%d state:%d "
@@ -1006,7 +1006,7 @@ static void set_pin_status(struct gpio_desc *gd, int enable)
 
 static void ingenic_mmc_detect(struct timer_list *t)
 {
-	struct ingenic_mmc_host *host = from_timer(host, t, detect_timer);
+	struct ingenic_mmc_host *host = timer_container_of(host, t, detect_timer);
 	bool present;
 	bool present_old;
 	static int irq_disable_count;
@@ -1035,7 +1035,7 @@ static void ingenic_mmc_detect(struct timer_list *t)
 					host->data->bytes_xfered = 0;
 					ingenic_mmc_stop_dma(host);
 				}
-				del_timer_sync(&host->request_timer);
+				timer_delete_sync(&host->request_timer);
 				ingenic_mmc_request_done(host);
 				host->state = STATE_IDLE;
 			}
@@ -1763,7 +1763,7 @@ err_clk_get_rate:
 	return ret;
 }
 
-static int __exit mmc_ingenic_remove(struct platform_device *pdev)
+static void __exit mmc_ingenic_remove(struct platform_device *pdev)
 {
 	struct ingenic_mmc_host *host = platform_get_drvdata(pdev);
 
@@ -1787,8 +1787,6 @@ static int __exit mmc_ingenic_remove(struct platform_device *pdev)
 	clk_put(host->clk_gate);
 	iounmap(host->iomem);
 	kfree(host);
-
-	return 0;
 }
 
 static void mmc_ingenic_shutdown(struct platform_device *pdev)

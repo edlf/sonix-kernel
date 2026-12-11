@@ -1507,8 +1507,8 @@ static void loongson3_sc_init(void)
 	return;
 }
 
-extern int r5k_sc_init(void);
-extern int rm7k_sc_init(void);
+
+
 extern int mips_sc_init(void);
 extern int ingenic_sc_init(void);
 

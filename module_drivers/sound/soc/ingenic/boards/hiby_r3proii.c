@@ -336,9 +336,9 @@ static void hiby_r3_xtal_work(struct work_struct *work)
 static int hiby_r3_hw_params(struct snd_pcm_substream *substream,
 			     struct snd_pcm_hw_params *params)
 {
-	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
 	struct hiby_r3 *r3 = snd_soc_card_get_drvdata(rtd->card);
-	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
 	unsigned int rate = params_rate(params);
 	bool spdif = rtd->dai_link == &r3->links[1];
 	bool dop;
@@ -363,13 +363,13 @@ static int hiby_r3_hw_params(struct snd_pcm_substream *substream,
 	WRITE_ONCE(r3->rate, rate);
 	WRITE_ONCE(r3->dop, dop);
 	if (!spdif)
-		hiby_cs43198_dual_set_dsd(asoc_rtd_to_codec(rtd, 0)->component, dop);
+		hiby_cs43198_dual_set_dsd(snd_soc_rtd_to_codec(rtd, 0)->component, dop);
 
 	// The HBC3000 is the I2S master; the X1600 follows its clocks. Its own
 	// clock still runs, at the MCLK rate of the family; MCLK stays off the
 	// pin (pinctrl).
 	ret = snd_soc_dai_set_fmt(cpu_dai, SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF |
-				  SND_SOC_DAIFMT_CBM_CFM);
+				  SND_SOC_DAIFMT_CBP_CFP);
 	if (ret)
 		goto out;
 	ret = snd_soc_dai_set_sysclk(cpu_dai, INGENIC_I2S_PLAYBACK,
@@ -386,7 +386,7 @@ out:
 // with interrupts off on the one CPU, so the quiet work has not run yet.
 static int hiby_r3_trigger(struct snd_pcm_substream *substream, int cmd)
 {
-	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
 	struct hiby_r3 *r3 = snd_soc_card_get_drvdata(rtd->card);
 	struct ingenic_pcm_runtime_data *prtd = substream_to_prtd(substream);
 	bool dop = READ_ONCE(r3->dop);
@@ -429,7 +429,7 @@ static const struct snd_soc_ops hiby_r3_ops = {
 // on the 4.4 kernel. The codec lists the rates.
 static int hiby_r3_link_init(struct snd_soc_pcm_runtime *rtd)
 {
-	struct snd_soc_dai_driver *drv = asoc_rtd_to_cpu(rtd, 0)->driver;
+	struct snd_soc_dai_driver *drv = snd_soc_rtd_to_cpu(rtd, 0)->driver;
 
 	drv->playback.rates = SNDRV_PCM_RATE_CONTINUOUS;
 	drv->playback.rate_min = 8000;
@@ -635,7 +635,7 @@ static int hiby_r3_probe(struct platform_device *pdev)
 	r3->links[0].stream_name = "x1600-i2s-pcm";
 	r3->links[0].ops = &hiby_r3_ops;
 
-	r3->links[1].codecs = &asoc_dummy_dlc;
+	r3->links[1].codecs = &snd_soc_dummy_dlc;
 	r3->links[1].num_codecs = 1;
 	r3->links[1].name = "x1600-spdif";
 	r3->links[1].stream_name = "x1600-spdif-pcm";

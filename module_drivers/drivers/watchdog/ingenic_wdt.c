@@ -199,7 +199,7 @@ static const struct of_device_id ingenic_wdt_of_matches[] = {
 	{ .compatible = "ingenic,watchdog", .data = NULL },
 	{},
 };
-MODULE_DEVICE_TABLE(of, ingenic_wdt_of_matches)
+MODULE_DEVICE_TABLE(of, ingenic_wdt_of_matches);
 
 #ifdef CONFIG_PM_SLEEP
 static int ingenic_wdt_suspend(struct device *dev)
@@ -328,7 +328,7 @@ err_out:
 	return ret;
 }
 
-static int ingenic_wdt_remove(struct platform_device *pdev)
+static void ingenic_wdt_remove(struct platform_device *pdev)
 {
 	struct ingenic_wdt_drvdata *drvdata = platform_get_drvdata(pdev);
 
@@ -340,8 +340,6 @@ static int ingenic_wdt_remove(struct platform_device *pdev)
 	watchdog_unregister_device(&drvdata->wdt);
 	clk_put(drvdata->wdt_clk);
 	clk_put(drvdata->tcu_clk);
-
-	return 0;
 }
 
 static struct platform_driver ingenic_wdt_driver = {

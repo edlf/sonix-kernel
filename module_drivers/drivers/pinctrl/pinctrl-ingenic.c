@@ -613,13 +613,14 @@ static void ingenic_gpio_pins_set(struct ingenic_gpio_chip *jzgc,
 	spin_unlock_irqrestore(&pctl->shadow_lock, flags);
 }
 
-static void ingenic_gpio_set(struct gpio_chip *chip,
-                             unsigned pin, int value)
+static int ingenic_gpio_set(struct gpio_chip *chip,
+                            unsigned pin, int value)
 {
 	struct ingenic_gpio_chip *jzgc = gc_to_ingenic_gc(chip);
 
 	BUG_ON(pin > jzgc->gc.ngpio);
 	ingenic_gpio_pins_set(jzgc, BIT(pin), value);
+	return 0;
 }
 
 static int ingenic_gpio_get(struct gpio_chip *chip, unsigned pin)
@@ -665,7 +666,6 @@ static int ingenic_gpio_to_irq(struct gpio_chip *chip,
 static int ingenic_gpio_request(struct gpio_chip *chip, unsigned offset)
 {
 	struct ingenic_gpio_chip *jzgc = gc_to_ingenic_gc(chip);
-	unsigned gpio = chip->base + offset;
 
 	if (jzgc->used_pins_bitmap & (1 << offset)) {
 		printk("%s: GP:%s  used_pins_bitmap: 0X%08X\n", __func__, jzgc->name, jzgc->used_pins_bitmap);
@@ -676,13 +676,12 @@ static int ingenic_gpio_request(struct gpio_chip *chip, unsigned offset)
 
 	jzgc->used_pins_bitmap |= 1 << offset;
 
-	return pinctrl_gpio_request(gpio);
+	return pinctrl_gpio_request(chip, offset);
 }
 static void ingenic_gpio_free(struct gpio_chip *chip, unsigned offset)
 {
 	struct ingenic_gpio_chip *jzgc = gc_to_ingenic_gc(chip);
-	unsigned gpio = chip->base + offset;
-	pinctrl_gpio_free(gpio);
+	pinctrl_gpio_free(chip, offset);
 	jzgc->used_pins_bitmap &= ~(1 << offset);
 }
 
@@ -785,7 +784,7 @@ static int ingenic_gpio_chip_add(struct ingenic_pinctrl *pctl,
 	gc->parent = pctl->dev;
 	gc->label = jzgc->name;
 	gc->of_xlate = ingenic_of_gpio_xlate;
-	return gpiochip_add(gc);
+	return gpiochip_add_data(gc, NULL);
 }
 
 static void ingenic_gpio_sleep_init(struct device_node *np,
@@ -1019,9 +1018,25 @@ static int ingenic_get_group_pins(struct pinctrl_dev *pctldev,
 	return 0;
 }
 
-static int ingenic_gc_match(struct gpio_chip *chip, void *data)
+static int ingenic_gc_match(struct gpio_chip *chip, const void *data)
 {
 	return chip->fwnode == data;
+}
+
+/*
+ * gpiochip_find() is gone since 6.7. The chips of this driver are never
+ * removed, so the reference gpio_device_find() takes is dropped at once.
+ */
+static struct gpio_chip *ingenic_gpiochip_find(const void *fwnode)
+{
+	struct gpio_device *gdev = gpio_device_find(fwnode, ingenic_gc_match);
+	struct gpio_chip *gc;
+
+	if (!gdev)
+		return NULL;
+	gc = gpio_device_get_chip(gdev);
+	gpio_device_put(gdev);
+	return gc;
 }
 
 static int ingenic_packed_config(int cfgval, int *config)
@@ -1121,7 +1136,7 @@ static int of_prase_pincfg_to_map(struct device_node *np,
 	while (!of_parse_phandle_with_args(np, "ingenic,pincfg",
 	                                   "#ingenic,pincfg-cells", index++,
 	                                   &out_args)) {
-		gc = gpiochip_find(of_fwnode_handle(out_args.np), ingenic_gc_match);
+		gc = ingenic_gpiochip_find(of_fwnode_handle(out_args.np));
 		if (!gc) {
 			return -EINVAL;
 		}
@@ -1197,7 +1212,7 @@ static int ingenic_dt_node_to_map(struct pinctrl_dev *pctldev,
 	}
 	while (!of_parse_phandle_with_args(np_config, "ingenic,pincfg",
 	                                   "#ingenic,pincfg-cells", index++, &out_args)) {
-		gc = gpiochip_find(of_fwnode_handle(out_args.np), ingenic_gc_match);
+		gc = ingenic_gpiochip_find(of_fwnode_handle(out_args.np));
 		if (!gc) {
 			return -ENOMEM;
 		}
@@ -1559,7 +1574,7 @@ static int ingenic_init_group(struct device *dev, struct device_node *np,
 	if (!gpio_np) {
 		return 0;
 	}
-	grp->gc = gpiochip_find(of_fwnode_handle(gpio_np), ingenic_gc_match);
+	grp->gc = ingenic_gpiochip_find(of_fwnode_handle(gpio_np));
 	if (!grp->gc) {
 		return -EINVAL;
 	}
@@ -2155,7 +2170,7 @@ static int ingenic_gpio_suspend_set(struct ingenic_gpio_chip *jzgc)
 	return 0;
 }
 
-static int ingenic_pinctrl_suspend(void)
+static int ingenic_pinctrl_suspend(void *data)
 {
 	struct ingenic_pinctrl *pctl = gpctl;
 	int idx;
@@ -2188,7 +2203,7 @@ static void ingenic_check_wakeup_gpio(struct ingenic_gpio_chip *jzgc)
 	}
 }
 
-static void ingenic_pinctrl_resume(void)
+static void ingenic_pinctrl_resume(void *data)
 {
 	struct ingenic_pinctrl *pctl = gpctl;
 	int idx;
@@ -2220,6 +2235,10 @@ static void ingenic_pinctrl_resume(void)
 static struct syscore_ops ingenic_pinctrl_syscore_ops = {
 	.suspend = ingenic_pinctrl_suspend,
 	.resume = ingenic_pinctrl_resume,
+};
+
+static struct syscore ingenic_pinctrl_syscore_ops_sc = {
+	.ops = &ingenic_pinctrl_syscore_ops,
 };
 
 static const struct ingenic_priv common_priv_data[] = {
@@ -2349,14 +2368,14 @@ static struct platform_driver ingenic_pinctrl_drv = {
 
 static int __init ingenic_pinctrl_drv_init(void)
 {
-	register_syscore_ops(&ingenic_pinctrl_syscore_ops);
+	register_syscore(&ingenic_pinctrl_syscore_ops_sc);
 	return platform_driver_register(&ingenic_pinctrl_drv);
 }
 postcore_initcall(ingenic_pinctrl_drv_init);
 
 static void __exit ingenic_pinctrl_drv_exit(void)
 {
-	unregister_syscore_ops(&ingenic_pinctrl_syscore_ops);
+	unregister_syscore(&ingenic_pinctrl_syscore_ops_sc);
 	platform_driver_unregister(&ingenic_pinctrl_drv);
 	return;
 }

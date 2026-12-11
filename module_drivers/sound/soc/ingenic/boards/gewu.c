@@ -64,15 +64,15 @@ struct codec_format_enum {
 
 unsigned int codec_format[MAX_BAIC_NUM] = {
 	/*baic0 icodec format*/
-	SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CBS_CFS,
+	SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CBC_CFC,
 	/*baic1 format*/
-	SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CBS_CFS,
+	SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CBC_CFC,
 	/*baic2 format*/
-	SND_SOC_DAIFMT_DSP_B | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CBS_CFS | BAIC_DAIFMT_SEL_TDM1,
+	SND_SOC_DAIFMT_DSP_B | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CBC_CFC | BAIC_DAIFMT_SEL_TDM1,
 	/*baic3 format*/
-	SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CBS_CFS,
+	SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CBC_CFC,
 	/*baic4 pcm format*/
-	SND_SOC_DAIFMT_DSP_B | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CBS_CFS | BAIC_DAIFMT_SEL_DSP,
+	SND_SOC_DAIFMT_DSP_B | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CBC_CFC | BAIC_DAIFMT_SEL_DSP,
 };
 static const char *const baic_format_item_name[BAIC_SUPPORT_FORMAT_MAX] = {
 	"PCMA", "PCMB", "DSPA", "DSPB", "TDM1A", "TDM1B", "TDM2A", "TDM2B", "I2S", "LEFT", "RIGHT"
@@ -184,8 +184,8 @@ static int  get_baic_id(struct snd_soc_dai *dai)
 static int baic_hw_params(struct snd_pcm_substream *substream, struct snd_pcm_hw_params *params)
 {
 	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-	struct snd_soc_dai *cpu_dai = asoc_rtd_to_cpu(rtd, 0);
-	struct snd_soc_dai *codec_dai = asoc_rtd_to_codec(rtd, 0);
+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
 	int bclk_div = 0, sysclk = 24000000, bclk = 0, codec_slots = 0,
 	    sync_div = 0, sync_w_div = 1, tx_msk = 0, rx_msk = 0;
 	bool is_playback = substream->stream == SNDRV_PCM_STREAM_PLAYBACK ? true : false;

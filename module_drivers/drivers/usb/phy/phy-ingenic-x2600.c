@@ -33,7 +33,7 @@ static unsigned int x2600_port0_set_wakeup;
 static struct usb_phy_data *x2600_usb_phy1;
 static unsigned int x2600_port1_set_wakeup;
 
-int x2600_phy_port0_suspend(void)
+int x2600_phy_port0_suspend(void *data)
 {
 	unsigned int value;
 
@@ -65,7 +65,7 @@ int x2600_phy_port0_suspend(void)
 	return 0;
 }
 
-void x2600_phy_port0_resume(void)
+void x2600_phy_port0_resume(void *data)
 {
 	unsigned int value;
 
@@ -92,6 +92,10 @@ static struct syscore_ops x2600_phy_port0_syscore_ops = {
 	.resume = x2600_phy_port0_resume,
 };
 
+static struct syscore x2600_phy_port0_syscore_ops_sc = {
+	.ops = &x2600_phy_port0_syscore_ops,
+};
+
 static int x2600_priv_data_port0_init(struct usb_phy_data *usb_phy)
 {
 	usb_cpm_set_bit(usb_phy, SRBC_USB_SR, CPM_SRBC);
@@ -101,7 +105,7 @@ static int x2600_priv_data_port0_init(struct usb_phy_data *usb_phy)
 	usb_cpm_set_bit(usb_phy, OPCR_SPENDN0_BIT, CPM_OPCR);
 
 	x2600_usb_phy0 = usb_phy;
-	register_syscore_ops(&x2600_phy_port0_syscore_ops);
+	register_syscore(&x2600_phy_port0_syscore_ops_sc);
 	return 0;
 }
 
@@ -158,7 +162,7 @@ static int x2600_phy_port0_get_wakeup(struct usb_phy_data *usb_phy)
 	return 0;
 }
 
-int x2600_phy_port1_suspend(void)
+int x2600_phy_port1_suspend(void *data)
 {
 	unsigned int value;
 
@@ -183,7 +187,7 @@ int x2600_phy_port1_suspend(void)
 	return 0;
 }
 
-void x2600_phy_port1_resume(void)
+void x2600_phy_port1_resume(void *data)
 {
 	unsigned int value;
 
@@ -203,6 +207,10 @@ static struct syscore_ops x2600_phy_port1_syscore_ops = {
 	.resume = x2600_phy_port1_resume,
 };
 
+static struct syscore x2600_phy_port1_syscore_ops_sc = {
+	.ops = &x2600_phy_port1_syscore_ops,
+};
+
 static int x2600_priv_data_port1_init(struct usb_phy_data *usb_phy)
 {
 	usb_cpm_set_bit(usb_phy, SRBC_USB1_SR, CPM_SRBC);
@@ -212,7 +220,7 @@ static int x2600_priv_data_port1_init(struct usb_phy_data *usb_phy)
 	usb_cpm_set_bit(usb_phy, OPCR_SPENDN1_BIT, CPM_OPCR);
 
 	x2600_usb_phy1 = usb_phy;
-	register_syscore_ops(&x2600_phy_port1_syscore_ops);
+	register_syscore(&x2600_phy_port1_syscore_ops_sc);
 	return 0;
 }
 

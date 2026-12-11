@@ -1556,7 +1556,7 @@ static int axp2101_probe(struct i2c_client *client)
 	if (ret < 0)
 		return dev_err_probe(dev, ret, "charger not read\n");
 
-	psy_cfg.of_node = dev->of_node;
+	psy_cfg.fwnode = dev_fwnode(dev);
 	psy_cfg.drv_data = axp;
 	psy_cfg.attr_grp = axp2101_bat_groups;
 	axp->bat = devm_power_supply_register(dev, &axp2101_bat_desc, &psy_cfg);

@@ -354,11 +354,11 @@ static int ak4458_set_dai_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 	struct ak4458_priv *ak4458 = snd_soc_component_get_drvdata(component);
 
 	switch (fmt & SND_SOC_DAIFMT_MASTER_MASK) {
-		case SND_SOC_DAIFMT_CBS_CFS: /* Slave Mode */
+		case SND_SOC_DAIFMT_CBC_CFC: /* Slave Mode */
 			break;
-		case SND_SOC_DAIFMT_CBM_CFM: /* Master Mode is not supported */
-		case SND_SOC_DAIFMT_CBS_CFM:
-		case SND_SOC_DAIFMT_CBM_CFS:
+		case SND_SOC_DAIFMT_CBP_CFP: /* Master Mode is not supported */
+		case SND_SOC_DAIFMT_CBC_CFP:
+		case SND_SOC_DAIFMT_CBP_CFC:
 		default:
 			dev_err(component->dev, "Master mode unsupported\n");
 			return -EINVAL;

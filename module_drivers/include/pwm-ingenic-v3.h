@@ -112,7 +112,7 @@ enum pwm_mode_sel {
 };
 
 struct ingenic_pwm_chip {
-	struct pwm_chip chip;
+	struct pwm_chip *chip;	/* from pwmchip_alloc(), its drvdata is this */
 	struct clk *clk_pwm;
 	struct clk *clk_gate;
 	void __iomem    *iomem;
@@ -137,7 +137,7 @@ struct pwm_chip_priv {
 
 static inline struct ingenic_pwm_chip *to_ingenic_chip(struct pwm_chip *chip)
 {
-	return container_of(chip, struct ingenic_pwm_chip, chip);
+	return pwmchip_get_drvdata(chip);
 };
 
 #endif /* __LINUX_PWM_INGENIC_V3_H*/

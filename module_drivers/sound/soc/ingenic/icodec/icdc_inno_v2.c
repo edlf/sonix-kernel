@@ -783,10 +783,10 @@ static int icodec_set_dai_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 {
 
 	switch (fmt & SND_SOC_DAIFMT_MASTER_MASK) {
-		case SND_SOC_DAIFMT_CBM_CFM:
+		case SND_SOC_DAIFMT_CBP_CFP:
 			icodec_codec_master = true;
 			break;
-		case SND_SOC_DAIFMT_CBS_CFS:    /*codec frame slave */
+		case SND_SOC_DAIFMT_CBC_CFC:    /*codec frame slave */
 			icodec_codec_master = false;
 			break;
 		default:

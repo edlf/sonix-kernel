@@ -707,7 +707,7 @@ static bool mp2731_source_limits(struct mp2731_device *mp, int *uv, int *ua)
 
 	if (!mp->source_np)
 		return false;
-	psy = power_supply_get_by_phandle(mp->dev->of_node, "hiby,source-supply");
+	psy = power_supply_get_by_reference(dev_fwnode(mp->dev), "hiby,source-supply");
 	if (IS_ERR_OR_NULL(psy))
 		return false;
 	power_supply_get_property(psy, POWER_SUPPLY_PROP_VOLTAGE_NOW, &voltage);
@@ -1372,7 +1372,7 @@ static int mp2731_probe(struct i2c_client *client)
 		return ret;
 
 	psy_cfg.drv_data = mp;
-	psy_cfg.of_node = dev->of_node;
+	psy_cfg.fwnode = dev_fwnode(dev);
 	psy_cfg.attr_grp = mp2731_psy_groups;
 	mp->charger = devm_power_supply_register(dev, &mp2731_psy_desc, &psy_cfg);
 	if (IS_ERR(mp->charger))
