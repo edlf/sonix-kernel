@@ -5,7 +5,7 @@
 
 #include <linux/kernel.h>
 #include <linux/module.h>
-#include <linux/of.h>
+#include <linux/of_device.h>
 #include <linux/usb/of.h>
 #include <linux/pci_ids.h>
 #include <linux/pci.h>
@@ -25,68 +25,12 @@ static void dwc2_set_bcm_params(struct dwc2_hsotg *hsotg)
 	p->ahbcfg = 0x10;
 }
 
-static void dwc2_set_his_params(struct dwc2_hsotg *hsotg)
+static void dwc2_set_hsotg_params(struct dwc2_hsotg *hsotg)
 {
 	struct dwc2_core_params *p = &hsotg->params;
 
+	p->ahbcfg = GAHBCFG_HBSTLEN_INCR16 << GAHBCFG_HBSTLEN_SHIFT;
 	p->otg_caps.hnp_support = false;
-	p->otg_caps.srp_support = false;
-	p->speed = DWC2_SPEED_PARAM_HIGH;
-	p->host_rx_fifo_size = 512;
-	p->host_nperio_tx_fifo_size = 512;
-	p->host_perio_tx_fifo_size = 512;
-	p->max_transfer_size = 65535;
-	p->max_packet_count = 511;
-	p->host_channels = 16;
-	p->phy_type = DWC2_PHY_TYPE_PARAM_UTMI;
-	p->phy_utmi_width = 8;
-	p->i2c_enable = false;
-	p->reload_ctl = false;
-	p->ahbcfg = GAHBCFG_HBSTLEN_INCR16 <<
-		GAHBCFG_HBSTLEN_SHIFT;
-	p->change_speed_quirk = true;
-	p->power_down = DWC2_POWER_DOWN_PARAM_NONE;
-}
-
-static void dwc2_set_jz4775_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->otg_caps.hnp_support = false;
-	p->speed = DWC2_SPEED_PARAM_HIGH;
-	p->phy_type = DWC2_PHY_TYPE_PARAM_UTMI;
-	p->phy_utmi_width = 16;
-	p->activate_ingenic_overcurrent_detection =
-		!device_property_read_bool(hsotg->dev, "disable-over-current");
-}
-
-static void dwc2_set_loongson_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->phy_utmi_width = 8;
-	p->power_down = DWC2_POWER_DOWN_PARAM_PARTIAL;
-}
-
-static void dwc2_set_x1600_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->otg_caps.hnp_support = false;
-	p->speed = DWC2_SPEED_PARAM_HIGH;
-	p->host_channels = 16;
-	p->phy_type = DWC2_PHY_TYPE_PARAM_UTMI;
-	p->phy_utmi_width = 16;
-	p->activate_ingenic_overcurrent_detection =
-		!device_property_read_bool(hsotg->dev, "disable-over-current");
-}
-
-static void dwc2_set_x2000_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->otg_caps.hnp_support = false;
-	p->speed = DWC2_SPEED_PARAM_HIGH;
 	p->host_rx_fifo_size = 1024;
 	p->host_nperio_tx_fifo_size = 1024;
 	p->host_perio_tx_fifo_size = 1024;
@@ -97,262 +41,27 @@ static void dwc2_set_x2000_params(struct dwc2_hsotg *hsotg)
 		!device_property_read_bool(hsotg->dev, "disable-over-current");
 }
 
-static void dwc2_set_s3c6400_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->power_down = DWC2_POWER_DOWN_PARAM_NONE;
-	p->no_clock_gating = true;
-	p->phy_utmi_width = 8;
-}
-
-static void dwc2_set_socfpga_agilex_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->power_down = DWC2_POWER_DOWN_PARAM_NONE;
-	p->no_clock_gating = true;
-}
-
-static void dwc2_set_rk_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->otg_caps.hnp_support = false;
-	p->otg_caps.srp_support = false;
-	p->host_rx_fifo_size = 525;
-	p->host_nperio_tx_fifo_size = 128;
-	p->host_perio_tx_fifo_size = 256;
-	p->ahbcfg = GAHBCFG_HBSTLEN_INCR16 <<
-		GAHBCFG_HBSTLEN_SHIFT;
-	p->power_down = DWC2_POWER_DOWN_PARAM_NONE;
-	p->lpm = false;
-	p->lpm_clock_gating = false;
-	p->besl = false;
-	p->hird_threshold_en = false;
-	p->no_clock_gating = true;
-}
-
-static void dwc2_set_ltq_danube_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->otg_caps.hnp_support = false;
-	p->otg_caps.srp_support = false;
-}
-
-static void dwc2_set_ltq_ase_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->otg_caps.hnp_support = false;
-	p->otg_caps.srp_support = false;
-	p->host_rx_fifo_size = 288;
-	p->host_nperio_tx_fifo_size = 128;
-	p->host_perio_tx_fifo_size = 96;
-	p->ahbcfg = GAHBCFG_HBSTLEN_INCR16 <<
-		GAHBCFG_HBSTLEN_SHIFT;
-}
-
-static void dwc2_set_ltq_xrx200_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->otg_caps.hnp_support = false;
-	p->otg_caps.srp_support = false;
-	p->host_rx_fifo_size = 288;
-	p->host_nperio_tx_fifo_size = 128;
-	p->host_perio_tx_fifo_size = 136;
-}
-
-static void dwc2_set_amlogic_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->otg_caps.hnp_support = false;
-	p->otg_caps.srp_support = false;
-	p->speed = DWC2_SPEED_PARAM_HIGH;
-	p->host_rx_fifo_size = 512;
-	p->host_nperio_tx_fifo_size = 500;
-	p->host_perio_tx_fifo_size = 500;
-	p->host_channels = 16;
-	p->phy_type = DWC2_PHY_TYPE_PARAM_UTMI;
-	p->ahbcfg = GAHBCFG_HBSTLEN_INCR8 <<
-		GAHBCFG_HBSTLEN_SHIFT;
-	p->power_down = DWC2_POWER_DOWN_PARAM_NONE;
-}
-
-static void dwc2_set_amlogic_g12a_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->lpm = false;
-	p->lpm_clock_gating = false;
-	p->besl = false;
-	p->hird_threshold_en = false;
-}
-
-static void dwc2_set_amlogic_a1_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->otg_caps.hnp_support = false;
-	p->otg_caps.srp_support = false;
-	p->speed = DWC2_SPEED_PARAM_HIGH;
-	p->host_rx_fifo_size = 192;
-	p->host_nperio_tx_fifo_size = 128;
-	p->host_perio_tx_fifo_size = 128;
-	p->phy_type = DWC2_PHY_TYPE_PARAM_UTMI;
-	p->phy_utmi_width = 8;
-	p->ahbcfg = GAHBCFG_HBSTLEN_INCR8 << GAHBCFG_HBSTLEN_SHIFT;
-	p->lpm = false;
-	p->lpm_clock_gating = false;
-	p->besl = false;
-	p->hird_threshold_en = false;
-}
-
-static void dwc2_set_amcc_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->ahbcfg = GAHBCFG_HBSTLEN_INCR16 << GAHBCFG_HBSTLEN_SHIFT;
-}
-
-static void dwc2_set_cv1800_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->otg_caps.hnp_support = false;
-	p->otg_caps.srp_support = false;
-	p->host_dma = false;
-	p->g_dma = false;
-	p->speed = DWC2_SPEED_PARAM_HIGH;
-	p->phy_type = DWC2_PHY_TYPE_PARAM_UTMI;
-	p->phy_utmi_width = 16;
-	p->ahbcfg = GAHBCFG_HBSTLEN_INCR16 << GAHBCFG_HBSTLEN_SHIFT;
-	p->lpm = false;
-	p->lpm_clock_gating = false;
-	p->besl = false;
-	p->hird_threshold_en = false;
-	p->power_down = DWC2_POWER_DOWN_PARAM_NONE;
-}
-
-static void dwc2_set_stm32f4x9_fsotg_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->otg_caps.hnp_support = false;
-	p->otg_caps.srp_support = false;
-	p->speed = DWC2_SPEED_PARAM_FULL;
-	p->host_rx_fifo_size = 128;
-	p->host_nperio_tx_fifo_size = 96;
-	p->host_perio_tx_fifo_size = 96;
-	p->max_packet_count = 256;
-	p->phy_type = DWC2_PHY_TYPE_PARAM_FS;
-	p->i2c_enable = false;
-	p->activate_stm_fs_transceiver = true;
-}
-
-static void dwc2_set_stm32f7_hsotg_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->host_rx_fifo_size = 622;
-	p->host_nperio_tx_fifo_size = 128;
-	p->host_perio_tx_fifo_size = 256;
-}
-
-static void dwc2_set_stm32mp15_fsotg_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->otg_caps.hnp_support = false;
-	p->otg_caps.srp_support = false;
-	p->otg_caps.otg_rev = 0x200;
-	p->speed = DWC2_SPEED_PARAM_FULL;
-	p->host_rx_fifo_size = 128;
-	p->host_nperio_tx_fifo_size = 96;
-	p->host_perio_tx_fifo_size = 96;
-	p->max_packet_count = 256;
-	p->phy_type = DWC2_PHY_TYPE_PARAM_FS;
-	p->i2c_enable = false;
-	p->activate_stm_fs_transceiver = true;
-	p->activate_stm_id_vb_detection = true;
-	p->ahbcfg = GAHBCFG_HBSTLEN_INCR16 << GAHBCFG_HBSTLEN_SHIFT;
-	p->power_down = DWC2_POWER_DOWN_PARAM_NONE;
-	p->host_support_fs_ls_low_power = true;
-	p->host_ls_low_power_phy_clk = true;
-}
-
-static void dwc2_set_stm32mp15_hsotg_params(struct dwc2_hsotg *hsotg)
-{
-	struct dwc2_core_params *p = &hsotg->params;
-
-	p->otg_caps.hnp_support = false;
-	p->otg_caps.srp_support = false;
-	p->otg_caps.otg_rev = 0x200;
-	p->activate_stm_id_vb_detection = !device_property_read_bool(hsotg->dev, "usb-role-switch");
-	p->host_rx_fifo_size = 440;
-	p->host_nperio_tx_fifo_size = 256;
-	p->host_perio_tx_fifo_size = 256;
-	p->ahbcfg = GAHBCFG_HBSTLEN_INCR16 << GAHBCFG_HBSTLEN_SHIFT;
-	p->power_down = DWC2_POWER_DOWN_PARAM_NONE;
-	p->lpm = false;
-	p->lpm_clock_gating = false;
-	p->besl = false;
-	p->hird_threshold_en = false;
-}
-
 const struct of_device_id dwc2_of_match_table[] = {
-	{ .compatible = "brcm,bcm2835-usb", .data = dwc2_set_bcm_params },
-	{ .compatible = "hisilicon,hi6220-usb", .data = dwc2_set_his_params },
-	{ .compatible = "ingenic,jz4775-otg", .data = dwc2_set_jz4775_params },
-	{ .compatible = "ingenic,jz4780-otg", .data = dwc2_set_jz4775_params },
-	{ .compatible = "ingenic,x1000-otg", .data = dwc2_set_jz4775_params },
-	{ .compatible = "ingenic,x1600-otg", .data = dwc2_set_x1600_params },
-	{ .compatible = "ingenic,x1700-otg", .data = dwc2_set_x1600_params },
-	{ .compatible = "ingenic,x1830-otg", .data = dwc2_set_x1600_params },
-	{ .compatible = "ingenic,x2000-otg", .data = dwc2_set_x2000_params },
-	{ .compatible = "rockchip,rk3066-usb", .data = dwc2_set_rk_params },
-	{ .compatible = "lantiq,danube-usb", .data = &dwc2_set_ltq_danube_params },
-	{ .compatible = "lantiq,ase-usb", .data = &dwc2_set_ltq_ase_params },
-	{ .compatible = "lantiq,arx100-usb", .data = &dwc2_set_ltq_ase_params },
-	{ .compatible = "lantiq,xrx200-usb", .data = &dwc2_set_ltq_xrx200_params },
-	{ .compatible = "lantiq,xrx300-usb", .data = &dwc2_set_ltq_xrx200_params },
 	{ .compatible = "snps,dwc2" },
-	{ .compatible = "samsung,s3c6400-hsotg",
-	  .data = dwc2_set_s3c6400_params },
-	{ .compatible = "amlogic,meson8-usb",
-	  .data = dwc2_set_amlogic_params },
-	{ .compatible = "amlogic,meson8b-usb",
-	  .data = dwc2_set_amlogic_params },
-	{ .compatible = "amlogic,meson-gxbb-usb",
-	  .data = dwc2_set_amlogic_params },
-	{ .compatible = "amlogic,meson-g12a-usb",
-	  .data = dwc2_set_amlogic_g12a_params },
-	{ .compatible = "amlogic,meson-a1-usb",
-	  .data = dwc2_set_amlogic_a1_params },
-	{ .compatible = "amcc,dwc-otg", .data = dwc2_set_amcc_params },
-	{ .compatible = "apm,apm82181-dwc-otg", .data = dwc2_set_amcc_params },
-	{ .compatible = "sophgo,cv1800b-usb",
-	  .data = dwc2_set_cv1800_params },
-	{ .compatible = "st,stm32f4x9-fsotg",
-	  .data = dwc2_set_stm32f4x9_fsotg_params },
-	{ .compatible = "st,stm32f4x9-hsotg" },
-	{ .compatible = "st,stm32f7-hsotg",
-	  .data = dwc2_set_stm32f7_hsotg_params },
-	{ .compatible = "st,stm32mp15-fsotg",
-	  .data = dwc2_set_stm32mp15_fsotg_params },
-	{ .compatible = "st,stm32mp15-hsotg",
-	  .data = dwc2_set_stm32mp15_hsotg_params },
-	{ .compatible = "intel,socfpga-agilex-hsotg",
-	  .data = dwc2_set_socfpga_agilex_params },
+	{ .compatible = "ingenic,x1000-dwc2-hsotg",
+	  .data = dwc2_set_hsotg_params },
+	{ .compatible = "ingenic,x1600-dwc2-hsotg",
+	  .data = dwc2_set_hsotg_params },
+	{ .compatible = "ingenic,x2000-dwc2-hsotg",
+	  .data = dwc2_set_hsotg_params },
+	{ .compatible = "ingenic,x2500-dwc2-hsotg",
+	  .data = dwc2_set_hsotg_params },
+	{ .compatible = "ingenic,m300-dwc2-hsotg",
+	  .data = dwc2_set_hsotg_params },
+	{ .compatible = "ingenic,x2600-dwc2-hsotg",
+	  .data = dwc2_set_hsotg_params },
+	{ .compatible = "ingenic,ad100-dwc2-hsotg",
+	  .data = dwc2_set_hsotg_params },
 	{},
 };
 MODULE_DEVICE_TABLE(of, dwc2_of_match_table);
 
 const struct acpi_device_id dwc2_acpi_match[] = {
-	/* This ID refers to the same USB IP as of_device_id brcm,bcm2835-usb */
 	{ "BCM2848", (kernel_ulong_t)dwc2_set_bcm_params },
 	{ },
 };
@@ -361,14 +70,6 @@ MODULE_DEVICE_TABLE(acpi, dwc2_acpi_match);
 const struct pci_device_id dwc2_pci_ids[] = {
 	{
 		PCI_DEVICE(PCI_VENDOR_ID_SYNOPSYS, PCI_PRODUCT_ID_HAPS_HSOTG),
-	},
-	{
-		PCI_DEVICE(PCI_VENDOR_ID_STMICRO,
-			   PCI_DEVICE_ID_STMICRO_USB_OTG),
-	},
-	{
-		PCI_DEVICE(PCI_VENDOR_ID_LOONGSON, PCI_DEVICE_ID_LOONGSON_DWC2),
-		.driver_data = (unsigned long)dwc2_set_loongson_params,
 	},
 	{ /* end: all zeroes */ }
 };
@@ -517,7 +218,6 @@ static void dwc2_set_default_params(struct dwc2_hsotg *hsotg)
 	dwc2_set_param_lpm(hsotg);
 	p->phy_ulpi_ddr = false;
 	p->phy_ulpi_ext_vbus = false;
-	p->eusb2_disc = false;
 
 	p->enable_dynamic_fifo = hw->enable_dynamic_fifo;
 	p->en_multiple_tx_fifo = hw->en_multiple_tx_fifo;
@@ -604,6 +304,21 @@ static void dwc2_get_device_properties(struct dwc2_hsotg *hsotg)
 	}
 
 	p->oc_disable = of_property_read_bool(hsotg->dev->of_node, "disable-over-current");
+
+	if (of_find_property(hsotg->dev->of_node, "force-full-speed", NULL))
+		p->speed = DWC2_SPEED_PARAM_FULL;
+
+	if (of_find_property(hsotg->dev->of_node, "external-id-pin", NULL))
+		p->external_id_pin_ctl = true;
+
+	/* parsing from the phy used by hsotg */
+	if (of_find_property(hsotg->uphy->dev->of_node, "external-vbus-detect", NULL))
+		p->external_vbus_detect = true;
+
+	if (of_find_property(hsotg->dev->of_node, "device-using-dma", NULL)) {
+		p->g_dma_desc = false;
+		p->g_dma =  true;
+	}
 }
 
 static void dwc2_check_param_otg_cap(struct dwc2_hsotg *hsotg)
@@ -780,25 +495,6 @@ static void dwc2_check_param_tx_fifo_sizes(struct dwc2_hsotg *hsotg)
 	}
 }
 
-static void dwc2_check_param_eusb2_disc(struct dwc2_hsotg *hsotg)
-{
-	u32 gsnpsid;
-
-	if (!hsotg->params.eusb2_disc)
-		return;
-	gsnpsid = dwc2_readl(hsotg, GSNPSID);
-	/*
-	 * eusb2_disc not supported by FS IOT devices.
-	 * For other cores, it supported starting from version 5.00a
-	 */
-	if ((gsnpsid & ~DWC2_CORE_REV_MASK) == DWC2_FS_IOT_ID ||
-	    (gsnpsid & DWC2_CORE_REV_MASK) <
-	    (DWC2_CORE_REV_5_00a & DWC2_CORE_REV_MASK)) {
-		hsotg->params.eusb2_disc = false;
-		return;
-	}
-}
-
 #define CHECK_RANGE(_param, _min, _max, _def) do {			\
 		if ((int)(hsotg->params._param) < (_min) ||		\
 		    (hsotg->params._param) > (_max)) {			\
@@ -827,8 +523,6 @@ static void dwc2_check_params(struct dwc2_hsotg *hsotg)
 	dwc2_check_param_speed(hsotg);
 	dwc2_check_param_phy_utmi_width(hsotg);
 	dwc2_check_param_power_down(hsotg);
-	dwc2_check_param_eusb2_disc(hsotg);
-
 	CHECK_BOOL(enable_dynamic_fifo, hw->enable_dynamic_fifo);
 	CHECK_BOOL(en_multiple_tx_fifo, hw->en_multiple_tx_fifo);
 	CHECK_BOOL(i2c_enable, hw->i2c_enable);
@@ -1029,53 +723,36 @@ int dwc2_get_hwparams(struct dwc2_hsotg *hsotg)
 	return 0;
 }
 
-static int dwc2_limit_speed(struct dwc2_hsotg *hsotg)
-{
-	enum usb_device_speed usb_speed;
-
-	usb_speed = usb_get_maximum_speed(hsotg->dev);
-	switch (usb_speed) {
-	case USB_SPEED_LOW:
-		dev_err(hsotg->dev, "Maximum speed cannot be forced to low-speed\n");
-		return -EINVAL;
-	case USB_SPEED_FULL:
-		if (hsotg->params.speed == DWC2_SPEED_PARAM_LOW)
-			break;
-		hsotg->params.speed = DWC2_SPEED_PARAM_FULL;
-		break;
-	default:
-		break;
-	}
-
-	return 0;
-}
-
 typedef void (*set_params_cb)(struct dwc2_hsotg *data);
 
 int dwc2_init_params(struct dwc2_hsotg *hsotg)
 {
+	const struct of_device_id *match;
 	set_params_cb set_params;
-	int ret;
 
 	dwc2_set_default_params(hsotg);
 	dwc2_get_device_properties(hsotg);
 
-	set_params = device_get_match_data(hsotg->dev);
-	if (set_params) {
+	match = of_match_device(dwc2_of_match_table, hsotg->dev);
+	if (match && match->data) {
+		set_params = match->data;
 		set_params(hsotg);
-	} else {
-		const struct pci_device_id *pmatch =
-			pci_match_id(dwc2_pci_ids, to_pci_dev(hsotg->dev->parent));
+	} else if (!match) {
+		const struct acpi_device_id *amatch;
+		const struct pci_device_id *pmatch = NULL;
+
+		amatch = acpi_match_device(dwc2_acpi_match, hsotg->dev);
+		if (amatch && amatch->driver_data) {
+			set_params = (set_params_cb)amatch->driver_data;
+			set_params(hsotg);
+		} else if (!amatch)
+			pmatch = pci_match_id(dwc2_pci_ids, to_pci_dev(hsotg->dev->parent));
 
 		if (pmatch && pmatch->driver_data) {
 			set_params = (set_params_cb)pmatch->driver_data;
 			set_params(hsotg);
 		}
 	}
-
-	ret = dwc2_limit_speed(hsotg);
-	if (ret)
-		return ret;
 
 	dwc2_check_params(hsotg);
 

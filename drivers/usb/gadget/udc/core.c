@@ -1137,7 +1137,7 @@ void usb_gadget_set_state(struct usb_gadget *gadget,
 
 	spin_lock_irqsave(&gadget->state_lock, flags);
 	gadget->state = state;
-	if (!gadget->teardown)
+	if (!gadget->teardown && gadget->udc)
 		schedule_work(&gadget->work);
 	spin_unlock_irqrestore(&gadget->state_lock, flags);
 	trace_usb_gadget_set_state(gadget, 0);

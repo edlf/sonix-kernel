@@ -88,10 +88,48 @@ extern unsigned long mips_stack_top(void);
 # define FPU_REG_WIDTH	64
 #endif
 
+#if cpu_has_mxuv2
+#define NUM_MXU_VPR_REGS  16      //vpr0~15
+#define NUM_MXU_VSR_REGS  0
+#endif
+
+
+#if cpu_has_mxuv3
+#define NUM_MXU_VPR_REGS  32      //vpr0~31
+#define NUM_MXU_VSR_REGS  4       //vsr0~3
+#endif
+
+#if !cpu_has_mxuv2 && !cpu_has_mxuv3
+#define NUM_MXU_VPR_REGS 0
+#define NUM_MXU_VSR_REGS 0
+#endif
+
+#ifdef CONFIG_CPU_HAS_MSA
+# define FPU_REG_WIDTH  128
+#else
+# define FPU_REG_WIDTH  64
+#endif
+
+
 union fpureg {
 	__u32	val32[FPU_REG_WIDTH / 32];
 	__u64	val64[FPU_REG_WIDTH / 64];
 };
+
+typedef union mxuvec {
+#if cpu_has_mxuv2
+    uint8_t    val128[16];     //simd128
+#endif
+#if cpu_has_mxuv3
+    uint8_t    val512[64];     //simd512
+#endif
+} mxuvec_t;
+struct xburst_mxu_struct {
+        mxuvec_t   vpr[NUM_MXU_VPR_REGS];
+        mxuvec_t   vsr[NUM_MXU_VSR_REGS];
+    uint32_t    csr;
+};
+
 
 #ifdef CONFIG_CPU_LITTLE_ENDIAN
 # define FPR_IDX(width, idx)	(idx)
@@ -254,6 +292,9 @@ struct thread_struct {
 
 	/* Saved state of the DSP ASE, if available. */
 	struct mips_dsp_state dsp;
+
+	/* Saved registers of the MXU, if available. */
+	struct xburst_mxu_struct mxu;
 
 	/* Saved watch register state, if available. */
 	union mips_watch_reg_state watch;

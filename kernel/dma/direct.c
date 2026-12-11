@@ -377,7 +377,6 @@ void dma_direct_free(struct device *dev, size_t size,
 	phys_addr_t phys;
 	bool mark_mem_encrypted = false;
 	struct io_tlb_pool *swiotlb_pool;
-	unsigned int page_order = get_order(size);
 
 	/*
 	 * If the allocation used decrypted/shared backing pages, restore
@@ -404,7 +403,7 @@ void dma_direct_free(struct device *dev, size_t size,
 
 	if (IS_ENABLED(CONFIG_DMA_GLOBAL_POOL) &&
 	    !dev_is_dma_coherent(dev)) {
-		if (!dma_release_from_global_coherent(page_order, cpu_addr))
+		if (!dma_release_from_global_coherent(size, cpu_addr))
 			WARN_ON_ONCE(1);
 		return;
 	}
@@ -453,6 +452,11 @@ struct page *dma_direct_alloc_pages(struct device *dev, size_t size,
 	if (force_dma_unencrypted(dev))
 		attrs |= __DMA_ATTR_ALLOC_CC_SHARED;
 
+	/* Ingenic: try the device coherent area first */
+	if (dma_alloc_from_dev_coherent(dev, size, dma_handle, &cpu_addr))
+		if (cpu_addr != NULL)
+			return virt_to_page(cpu_addr);
+
 	if ((attrs & __DMA_ATTR_ALLOC_CC_SHARED) && dma_direct_use_pool(dev, gfp))
 		return dma_direct_alloc_from_pool(dev, size, dma_handle,
 						  &cpu_addr, gfp, attrs);
@@ -495,6 +499,9 @@ void dma_direct_free_pages(struct device *dev, size_t size,
 	 * convert it to encrypted on free
 	 */
 	bool mark_mem_encrypted = force_dma_unencrypted(dev);
+
+	if (dma_release_from_dev_coherent(dev, size, (void *)CKSEG1ADDR(vaddr)))
+		return;
 
 	/* If page is not from an atomic pool, dma_free_from_pool_page() fails */
 	if (IS_ENABLED(CONFIG_DMA_COHERENT_POOL) &&

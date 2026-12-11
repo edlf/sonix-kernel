@@ -1,0 +1,98 @@
+menuconfig FB_INGENIC
+	tristate "Ingenic Framebuffer Driver"
+	depends on FB
+	select FB_CFB_FILLRECT
+	select FB_CFB_COPYAREA
+	select FB_CFB_IMAGEBLIT
+	help
+		LCD Driver for INGENIC
+
+config FB_INGENIC_DUMP
+	bool "Ingenic Framebuffer Driver Debug"
+	depends on FB_INGENIC
+
+config FB_VSYNC_SKIP_DISABLE
+        bool "Disable Vsync skip"
+        depends on FB_INGENIC
+        help
+          Disable Vsync skip
+
+config FB_VSYNC_SKIP
+        int "Vsync skip ratio[0..9]"
+        depends on FB_INGENIC
+        default 9
+        help
+          Vsync skip ratio
+
+config FB_INGENIC_NR_FRAMES
+	int "how many frames support"
+	depends on FB_INGENIC
+	default 3
+
+config FB_INGENIC_NR_LAYERS
+	int "how many layers support"
+	depends on FB_INGENIC
+	default 4
+
+config FB_INGENIC_SOC_FB_COMPAT
+	bool "Behave like HiBy's soc_fb (the 4.4 framebuffer)"
+	depends on FB_INGENIC
+	default n
+	help
+	  Makes the framebuffer behave as HiBy's soc_fb module does under
+	  the 4.4 kernel, which programs that draw in place, with page
+	  flipping, rely on (Sonix Player on the HiBy R1 and R3 Pro II):
+
+	  - the frames are mapped cacheable write-through to user space,
+	    not uncached-accelerated, so that reading them back is fast;
+	  - the framebuffer starts in RGB565, not in the first colour mode
+	    (RGB888);
+	  - FBIOPAN_DISPLAY returns once the controller reads the new
+	    frame, so the caller can draw into the other one at once
+	    without tearing.
+
+	  If unsure, say N.
+
+config FB_INGENIC_DUMP
+        bool "fb test for displaying color bar"
+        depends on FB_INGENIC
+        default n
+        help
+           fb test for displaying color bar in your board.
+
+config ROT_INGENIC
+	tristate "X2600 Rotator"
+	depends on SOC_X2600
+	depends on FB_INGENIC
+        default y
+	help
+	  This is the image rotation function of the x2600 series chip.
+
+config ROT_INGENIC_BUFS
+	int "how many rot buf support"
+	depends on ROT_INGENIC
+	default 2
+
+config SLCDC_CONTINUA
+    tristate "SLCDC CONTINUA TRANFER"
+    depends on FB_INGENIC
+    default n
+
+config SLCDC_USE_TE
+	tristate "SLCDC USE TE SIGNAL"
+	depends on FB_INGENIC
+	default n
+
+config FB_INGENIC_MIPI_DSI
+	bool "ingenic mipi dsi interface"
+	depends on FB_INGENIC_V12
+	default n
+
+
+if FB_INGENIC
+#source "module_drivers/drivers/video/fbdev/ingenic/spi_fb_v12/Kconfig"
+source "module_drivers/drivers/video/fbdev/ingenic/fb_stage/Kconfig"
+source "module_drivers/drivers/video/fbdev/ingenic/fb_stage_wip/Kconfig"
+source "module_drivers/drivers/video/fbdev/ingenic/displays/Kconfig"
+endif
+

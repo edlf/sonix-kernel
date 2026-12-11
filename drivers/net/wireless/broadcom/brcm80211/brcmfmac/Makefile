@@ -51,12 +51,11 @@ brcmfmac-$(CONFIG_DMI) += \
 brcmfmac-$(CONFIG_ACPI) += \
 		acpi.o
 
-ifeq ($(CONFIG_BRCMFMAC),m)
-obj-m += wcc/
-obj-m += cyw/
-obj-m += bca/
-else
-brcmfmac-$(CONFIG_BRCMFMAC) += wcc/core.o
-brcmfmac-$(CONFIG_BRCMFMAC) += cyw/core.o
-brcmfmac-$(CONFIG_BRCMFMAC) += bca/core.o
-endif
+# HiBy: the vendor parts are linked into brcmfmac also when it is a module,
+# as when it is built in. As separate modules (brcmfmac-wcc, -cyw, -bca)
+# brcmfmac loads them with request_module(), which needs a modprobe the
+# players do not have (busybox there has insmod only): Wi-Fi would not
+# attach. See BRCMF_FWVID_MODULES in fwvid.c.
+brcmfmac-objs += wcc/core.o
+brcmfmac-objs += cyw/core.o
+brcmfmac-objs += bca/core.o

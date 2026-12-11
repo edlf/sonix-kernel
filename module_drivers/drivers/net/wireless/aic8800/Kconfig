@@ -1,0 +1,19 @@
+config AIC8800_BSP
+	tristate "AICSemi AIC8800 SDIO support (HiBy R1 X1600EN/HN units)"
+	depends on MMC && (INGENIC_MMC_MMC0 || INGENIC_MMC_MMC1) && m
+	help
+	  The chip and SDIO side of the AIC8800 Wi-Fi/Bluetooth combo:
+	  power through WL_REG_ON on an Ingenic manual card-detect host,
+	  firmware from /lib/firmware/aic8800d40_sdio_fw. Loaded with the
+	  stock aic8800_bsp.r1 parameters.
+
+config AIC8800_FDRV
+	tristate "AICSemi AIC8800 Wi-Fi (aic8800_fdrv)"
+	depends on AIC8800_BSP && CFG80211
+
+config AIC8800_BTLPM
+	tristate "AICSemi AIC8800 Bluetooth power (aic8800_btlpm)"
+	depends on AIC8800_BSP && RFKILL
+	help
+	  The rfkill "bluetooth" of the AIC8800; the controller is on a
+	  UART, attached by hciattach.

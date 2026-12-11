@@ -43,7 +43,6 @@ int dwc2_backup_global_registers(struct dwc2_hsotg *hsotg)
 	/* Backup global regs */
 	gr = &hsotg->gr_backup;
 
-	gr->gintsts = dwc2_readl(hsotg, GINTSTS);
 	gr->gotgctl = dwc2_readl(hsotg, GOTGCTL);
 	gr->gintmsk = dwc2_readl(hsotg, GINTMSK);
 	gr->gahbcfg = dwc2_readl(hsotg, GAHBCFG);
@@ -51,10 +50,8 @@ int dwc2_backup_global_registers(struct dwc2_hsotg *hsotg)
 	gr->grxfsiz = dwc2_readl(hsotg, GRXFSIZ);
 	gr->gnptxfsiz = dwc2_readl(hsotg, GNPTXFSIZ);
 	gr->gdfifocfg = dwc2_readl(hsotg, GDFIFOCFG);
-	gr->pcgcctl1 = dwc2_readl(hsotg, PCGCCTL1);
 	gr->glpmcfg = dwc2_readl(hsotg, GLPMCFG);
 	gr->gi2cctl = dwc2_readl(hsotg, GI2CCTL);
-	gr->pcgcctl = dwc2_readl(hsotg, PCGCTL);
 
 	gr->valid = true;
 	return 0;
@@ -90,9 +87,7 @@ int dwc2_restore_global_registers(struct dwc2_hsotg *hsotg)
 	dwc2_writel(hsotg, gr->grxfsiz, GRXFSIZ);
 	dwc2_writel(hsotg, gr->gnptxfsiz, GNPTXFSIZ);
 	dwc2_writel(hsotg, gr->gdfifocfg, GDFIFOCFG);
-	dwc2_writel(hsotg, gr->pcgcctl1, PCGCCTL1);
 	dwc2_writel(hsotg, gr->glpmcfg, GLPMCFG);
-	dwc2_writel(hsotg, gr->pcgcctl, PCGCTL);
 	dwc2_writel(hsotg, gr->gi2cctl, GI2CCTL);
 
 	return 0;
@@ -147,7 +142,6 @@ int dwc2_enter_partial_power_down(struct dwc2_hsotg *hsotg)
 static void dwc2_restore_essential_regs(struct dwc2_hsotg *hsotg, int rmode,
 					int is_host)
 {
-	u32 pcgcctl;
 	struct dwc2_gregs_backup *gr;
 	struct dwc2_dregs_backup *dr;
 	struct dwc2_hregs_backup *hr;
@@ -157,18 +151,6 @@ static void dwc2_restore_essential_regs(struct dwc2_hsotg *hsotg, int rmode,
 	hr = &hsotg->hr_backup;
 
 	dev_dbg(hsotg->dev, "%s: restoring essential regs\n", __func__);
-
-	/* Load restore values for [31:14] bits */
-	pcgcctl = (gr->pcgcctl & 0xffffc000);
-	/* If High Speed */
-	if (is_host) {
-		if (!(pcgcctl & PCGCTL_P2HD_PRT_SPD_MASK))
-			pcgcctl |= BIT(17);
-	} else {
-		if (!(pcgcctl & PCGCTL_P2HD_DEV_ENUM_SPD_MASK))
-			pcgcctl |= BIT(17);
-	}
-	dwc2_writel(hsotg, pcgcctl, PCGCTL);
 
 	/* Umnask global Interrupt in GAHBCFG and restore it */
 	dwc2_writel(hsotg, gr->gahbcfg | GAHBCFG_GLBL_INTR_EN, GAHBCFG);
@@ -184,23 +166,9 @@ static void dwc2_restore_essential_regs(struct dwc2_hsotg *hsotg, int rmode,
 
 	if (is_host) {
 		dwc2_writel(hsotg, hr->hcfg, HCFG);
-		if (rmode)
-			pcgcctl |= PCGCTL_RESTOREMODE;
-		dwc2_writel(hsotg, pcgcctl, PCGCTL);
-		udelay(10);
-
-		pcgcctl |= PCGCTL_ESS_REG_RESTORED;
-		dwc2_writel(hsotg, pcgcctl, PCGCTL);
 		udelay(10);
 	} else {
 		dwc2_writel(hsotg, dr->dcfg, DCFG);
-		if (!rmode)
-			pcgcctl |= PCGCTL_RESTOREMODE | PCGCTL_RSTPDWNMODULE;
-		dwc2_writel(hsotg, pcgcctl, PCGCTL);
-		udelay(10);
-
-		pcgcctl |= PCGCTL_ESS_REG_RESTORED;
-		dwc2_writel(hsotg, pcgcctl, PCGCTL);
 		udelay(10);
 	}
 }
@@ -249,11 +217,6 @@ void dwc2_hib_restore_common(struct dwc2_hsotg *hsotg, int rem_wakeup,
 	gpwrdn |= GPWRDN_PWRDNRSTN;
 	dwc2_writel(hsotg, gpwrdn, GPWRDN);
 	udelay(10);
-
-	/* Reset ULPI latch */
-	gpwrdn = dwc2_readl(hsotg, GPWRDN);
-	gpwrdn &= ~GPWRDN_ULPI_LATCH_EN_DURING_HIB_ENTRY;
-	dwc2_writel(hsotg, gpwrdn, GPWRDN);
 
 	/* Disable PMU interrupt */
 	gpwrdn = dwc2_readl(hsotg, GPWRDN);
@@ -605,13 +568,6 @@ void dwc2_force_dr_mode(struct dwc2_hsotg *hsotg)
  */
 void dwc2_enable_acg(struct dwc2_hsotg *hsotg)
 {
-	if (hsotg->params.acg_enable) {
-		u32 pcgcctl1 = dwc2_readl(hsotg, PCGCCTL1);
-
-		dev_dbg(hsotg->dev, "Enabling Active Clock Gating\n");
-		pcgcctl1 |= PCGCCTL1_GATEEN;
-		dwc2_writel(hsotg, pcgcctl1, PCGCCTL1);
-	}
 }
 
 /**
@@ -740,9 +696,6 @@ void dwc2_dump_global_registers(struct dwc2_hsotg *hsotg)
 	addr = hsotg->regs + GPVNDCTL;
 	dev_dbg(hsotg->dev, "GPVNDCTL	 @0x%08lX : 0x%08X\n",
 		(unsigned long)addr, dwc2_readl(hsotg, GPVNDCTL));
-	addr = hsotg->regs + GGPIO;
-	dev_dbg(hsotg->dev, "GGPIO	 @0x%08lX : 0x%08X\n",
-		(unsigned long)addr, dwc2_readl(hsotg, GGPIO));
 	addr = hsotg->regs + GUID;
 	dev_dbg(hsotg->dev, "GUID	 @0x%08lX : 0x%08X\n",
 		(unsigned long)addr, dwc2_readl(hsotg, GUID));
@@ -774,9 +727,6 @@ void dwc2_dump_global_registers(struct dwc2_hsotg *hsotg)
 	dev_dbg(hsotg->dev, "HPTXFSIZ	 @0x%08lX : 0x%08X\n",
 		(unsigned long)addr, dwc2_readl(hsotg, HPTXFSIZ));
 
-	addr = hsotg->regs + PCGCTL;
-	dev_dbg(hsotg->dev, "PCGCTL	 @0x%08lX : 0x%08X\n",
-		(unsigned long)addr, dwc2_readl(hsotg, PCGCTL));
 #endif
 }
 
@@ -982,44 +932,9 @@ void dwc2_init_fs_ls_pclk_sel(struct dwc2_hsotg *hsotg)
 	dwc2_writel(hsotg, hcfg, HCFG);
 }
 
-static void dwc2_set_clock_switch_timer(struct dwc2_hsotg *hsotg)
-{
-	u32 grstctl, gsnpsid, val = 0;
-
-	gsnpsid = dwc2_readl(hsotg, GSNPSID);
-
-	/*
-	 * Applicable only to HSOTG core v5.00a or higher.
-	 * Not applicable to HS/FS IOT devices.
-	 */
-	if ((gsnpsid & ~DWC2_CORE_REV_MASK) != DWC2_OTG_ID ||
-	    gsnpsid < DWC2_CORE_REV_5_00a)
-		return;
-
-	if ((hsotg->hw_params.hs_phy_type == GHWCFG2_HS_PHY_TYPE_UTMI &&
-	     hsotg->hw_params.fs_phy_type == GHWCFG2_FS_PHY_TYPE_NOT_SUPPORTED) ||
-	    (hsotg->hw_params.hs_phy_type == GHWCFG2_HS_PHY_TYPE_ULPI &&
-	     hsotg->hw_params.fs_phy_type == GHWCFG2_FS_PHY_TYPE_NOT_SUPPORTED) ||
-	    (hsotg->hw_params.hs_phy_type == GHWCFG2_HS_PHY_TYPE_NOT_SUPPORTED &&
-	     hsotg->hw_params.fs_phy_type != GHWCFG2_FS_PHY_TYPE_NOT_SUPPORTED)) {
-		val = GRSTCTL_CLOCK_SWITH_TIMER_VALUE_DIS;
-	}
-
-	if (hsotg->params.speed == DWC2_SPEED_PARAM_LOW &&
-	    hsotg->hw_params.hs_phy_type != GHWCFG2_HS_PHY_TYPE_NOT_SUPPORTED &&
-	    hsotg->hw_params.fs_phy_type != GHWCFG2_FS_PHY_TYPE_NOT_SUPPORTED) {
-		val = GRSTCTL_CLOCK_SWITH_TIMER_VALUE_147;
-	}
-
-	grstctl = dwc2_readl(hsotg, GRSTCTL);
-	grstctl &= ~GRSTCTL_CLOCK_SWITH_TIMER_MASK;
-	grstctl |= GRSTCTL_CLOCK_SWITH_TIMER(val);
-	dwc2_writel(hsotg, grstctl, GRSTCTL);
-}
-
 static int dwc2_fs_phy_init(struct dwc2_hsotg *hsotg, bool select_phy)
 {
-	u32 usbcfg, ggpio, i2cctl;
+	u32 usbcfg, i2cctl;
 	int retval = 0;
 
 	/*
@@ -1034,8 +949,6 @@ static int dwc2_fs_phy_init(struct dwc2_hsotg *hsotg, bool select_phy)
 			usbcfg |= GUSBCFG_PHYSEL;
 			dwc2_writel(hsotg, usbcfg, GUSBCFG);
 
-			dwc2_set_clock_switch_timer(hsotg);
-
 			/* Reset after a PHY select */
 			retval = dwc2_core_reset(hsotg, false);
 
@@ -1043,19 +956,6 @@ static int dwc2_fs_phy_init(struct dwc2_hsotg *hsotg, bool select_phy)
 				dev_err(hsotg->dev,
 					"%s: Reset failed, aborting", __func__);
 				return retval;
-			}
-		}
-
-		if (hsotg->params.activate_stm_fs_transceiver) {
-			ggpio = dwc2_readl(hsotg, GGPIO);
-			if (!(ggpio & GGPIO_STM32_OTG_GCCFG_PWRDWN)) {
-				dev_dbg(hsotg->dev, "Activating transceiver\n");
-				/*
-				 * STM32F4x9 uses the GGPIO register as general
-				 * core configuration register.
-				 */
-				ggpio |= GGPIO_STM32_OTG_GCCFG_PWRDWN;
-				dwc2_writel(hsotg, ggpio, GGPIO);
 			}
 		}
 	}
@@ -1202,7 +1102,8 @@ int dwc2_phy_init(struct dwc2_hsotg *hsotg, bool select_phy)
 		dwc2_writel(hsotg, usbcfg, GUSBCFG);
 	}
 
-	if (!hsotg->params.activate_ingenic_overcurrent_detection) {
+	if (!hsotg->params.activate_ingenic_overcurrent_detection ||
+	    hsotg->params.external_vbus_detect) {
 		if (dwc2_is_host_mode(hsotg)) {
 			otgctl = readl(hsotg->regs + GOTGCTL);
 			otgctl |= GOTGCTL_VBVALOEN | GOTGCTL_VBVALOVAL;

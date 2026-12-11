@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * The MP2731 charger's setup on the HiBy R3 Pro II: what the stock mp2731.sh
+ * and the 4.4 module wrote at every boot. Included inside the charger node;
+ * the driver writes it all at every boot (see mp2731.c). The battery
+ * regulation voltage is not here: the chip keeps it, the battery node caps
+ * it, and charger_setup.sh sets it.
+ */
+
+/* REG00h/05h: the most the worker steps the input and charge currents to */
+mps,input-current-limit-microamp = <2000000>;
+mps,charge-current-microamp = <3000000>;
+/* REG04h, REG01h */
+mps,minimum-sys-microvolt = <3500000>;
+mps,input-regulation-microvolt = <4500000>;
+/* REG06h */
+mps,termination-current-microamp = <120000>;
+mps,precharge-current-microamp = <120000>;
+/* REG03h: the boost's current limit */
+mps,otg-current-limit-microamp = <1000000>;
+/* the ILIM pin and the STAT pin unused, no BC1.2 detection by the chip */
+mps,ilim-pin-enable = <0>;
+mps,stat-pin-enable = <0>;
+mps,usb-detection-enable = <0>;
+/* the battery's thermistor stops charging and the boost out of range */
+mps,charge-ntc-enable = <1>;
+mps,otg-ntc-enable = <1>;
+/* REG16h: JEITA cold, cool, warm and hot, degrees C */
+mps,ntc-thresholds-celsius = <0 5 45 55>;
+/* REG0Ah: battery FET reset by software, 0.5 s off; DISC low 8 s */
+mps,system-reset-software = <1>;
+mps,batfet-reset-off-ms = <500>;
+mps,disc-low-ms = <8000>;

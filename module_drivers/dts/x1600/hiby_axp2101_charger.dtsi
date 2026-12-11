@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * The AXP2101's charger and fuel gauge setup on the HiBy R1 and R3 Pro II:
+ * what the stock axp2101.sh and the 4.4 module wrote at every boot. Included
+ * inside the pmic node. The driver writes them at every boot, and the
+ * battery model after a power loss (see axp2101.c).
+ *
+ * The charge current is not here: charger_setup.sh sets it at boot (700 mA,
+ * or 500 mA with the player's slow charging switch).
+ */
+
+/* REG16h: 500 mA from the USB port */
+x-powers,input-current-limit-ma = <500>;
+/* REG61h, REG63h */
+x-powers,precharge-current-ma = <100>;
+x-powers,charge-term-current-ma = <100>;
+/* REG1Ah: "low" below 15 %, level 1 off */
+x-powers,low-battery-warning-percent = <15 0>;
+/* REG68h: off, as the 4.4 module left it (0x04) */
+x-powers,battery-detection = <0>;
+/* REG12h: the battery FET off while the player is off on its battery */
+x-powers,batfet-in-poweroff = <0>;
+/* REG50h 0x0e: the TS pin is the battery thermistor, 50 uA, always on */
+x-powers,ts-pin-control = <0x0e>;
+/* REG54h 0x2c, REG55h 0x66: charging stops at about -1 and 50 degrees C */
+x-powers,ts-charge-limits-mv = <1408 204>;
+/* REG69h: the CHGLED pin off */
+x-powers,chgled-control = <0x00>;
+/* REGA1h: the battery model, 128 bytes */
+x-powers,battery-model = [
+	01 f5 00 00 fb 00 00 fb 00 1e 32 01 14 04 d8 04
+	74 fd 58 0b b3 10 3f fb c8 00 be 03 4e 06 3f 06
+	02 0a d3 0f 74 0f 31 09 e5 0e b9 0e c0 04 be 04
+	bb 09 b4 0e a0 0e 92 09 79 0e 4c 0e 27 03 fc 03
+	d5 08 bc 0d 9c 0d 55 06 b8 2e 24 2e 2e 24 2e 24
+	c5 98 7e 66 4e 44 38 1a 12 0a f6 00 00 f6 00 f6
+	00 fb 00 00 fb 00 00 fb 00 00 f6 00 00 f6 00 f6
+	00 fb 00 00 fb 00 00 fb 00 00 f6 00 00 f6 00 f6
+];
