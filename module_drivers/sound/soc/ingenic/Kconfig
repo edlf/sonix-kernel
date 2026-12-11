@@ -229,10 +229,10 @@ choice
 	depends on SND_ASOC_INGENIC_AS_V2
 
 	config SND_ASOC_INGENIC_BOARD_EXTERNAL_SOURCE
-	tristate "Audio support for external source board"
+	bool "Audio support for external source board"
 
 	config SND_ASOC_INGENIC_ZEBRA
-        tristate "Audio support for x2000 zebra board"
+        bool "Audio support for x2000 zebra board"
         select SND_ASOC_INGENIC_AS_FE
         select SND_ASOC_INGENIC_AS_BAIC
 	select SND_ASOC_INGENIC_ICDC_INNO
@@ -240,13 +240,13 @@ choice
         select SND_SOC_INGENIC_AK4458
 
 	config SND_ASOC_INGENIC_ZEBRA_DMIC_ICDC
-        tristate "Audio support for x2000 zebra dmic icodec board"
+        bool "Audio support for x2000 zebra dmic icodec board"
         select SND_ASOC_INGENIC_AS_FE
         select SND_ASOC_INGENIC_AS_BAIC
 	select SND_ASOC_INGENIC_ICDC_INNO
 
 	config SND_ASOC_INGENIC_HALLEY5_V20
-        tristate "Audio support for x2000 halley5_v20 board"
+        bool "Audio support for x2000 halley5_v20 board"
         select SND_ASOC_INGENIC_AS_FE
         select SND_ASOC_INGENIC_AS_BAIC
 	select SND_ASOC_INGENIC_ICDC_INNO
@@ -257,7 +257,7 @@ choice
 	depends on SOC_M300
 	depends on SND_ASOC_INGENIC_AS_V2
 	config SND_ASOC_INGENIC_GEWU
-        tristate "Audio support for m300 gewu board"
+        bool "Audio support for m300 gewu board"
         select SND_ASOC_INGENIC_AS_FE
         select SND_ASOC_INGENIC_AS_BAIC
 	select SND_ASOC_INGENIC_ICDC_INNO
@@ -268,7 +268,7 @@ choice
 	depends on SOC_X2100
         depends on SND_ASOC_INGENIC_AS_V2
         config SND_ASOC_INGENIC_KALE_V10
-        tristate "Audio support for x2100 kale board"
+        bool "Audio support for x2100 kale board"
         select SND_ASOC_INGENIC_AS_FE
         select SND_ASOC_INGENIC_AS_BAIC
         select SND_ASOC_INGENIC_ICDC_INNO
@@ -279,7 +279,7 @@ choice
 	depends on SOC_X2500
 	depends on SND_ASOC_INGENIC_AS_V1
 	config SND_ASOC_INGENIC_HIPPO_BOARD
-        tristate "Audio support for x2500 hippo  board"
+        bool "Audio support for x2500 hippo  board"
         select SND_ASOC_INGENIC_ICDC_INNO_V2
         select SND_ASOC_INGENIC_DUMP_CODEC
 	select SND_ASOC_INGENIC_AIC
