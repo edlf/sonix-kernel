@@ -5373,6 +5373,42 @@ static int rwnx_cfg80211_leave_mesh(struct wiphy *wiphy, struct net_device *dev)
 	return 0;
 }
 
+
+/* cfg80211 op signatures that changed by 6.18 (6.13-6.17 got the new arguments) */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
+static int rwnx_cfg80211_set_monitor_channel_618(struct wiphy *wiphy, struct net_device *dev,
+						 struct cfg80211_chan_def *chandef)
+{
+	return rwnx_cfg80211_set_monitor_channel(wiphy, chandef);
+}
+
+static int rwnx_cfg80211_set_wiphy_params_618(struct wiphy *wiphy, int radio_idx, u32 changed)
+{
+	return rwnx_cfg80211_set_wiphy_params(wiphy, changed);
+}
+
+static int rwnx_cfg80211_set_tx_power_618(struct wiphy *wiphy, struct wireless_dev *wdev,
+					  int radio_idx, enum nl80211_tx_power_setting type, int mbm)
+{
+	return rwnx_cfg80211_set_tx_power(wiphy, wdev, type, mbm);
+}
+
+static int rwnx_cfg80211_get_tx_power_618(struct wiphy *wiphy, struct wireless_dev *wdev,
+					  int radio_idx, unsigned int link_id, int *mbm)
+{
+	return rwnx_cfg80211_get_tx_power(wiphy, wdev, mbm);
+}
+#define rwnx_cfg80211_set_monitor_channel_op rwnx_cfg80211_set_monitor_channel_618
+#define rwnx_cfg80211_set_wiphy_params_op rwnx_cfg80211_set_wiphy_params_618
+#define rwnx_cfg80211_set_tx_power_op rwnx_cfg80211_set_tx_power_618
+#define rwnx_cfg80211_get_tx_power_op rwnx_cfg80211_get_tx_power_618
+#else
+#define rwnx_cfg80211_set_monitor_channel_op rwnx_cfg80211_set_monitor_channel
+#define rwnx_cfg80211_set_wiphy_params_op rwnx_cfg80211_set_wiphy_params
+#define rwnx_cfg80211_set_tx_power_op rwnx_cfg80211_set_tx_power
+#define rwnx_cfg80211_get_tx_power_op rwnx_cfg80211_get_tx_power
+#endif
+
 static struct cfg80211_ops rwnx_cfg80211_ops = {
 	.add_virtual_intf = rwnx_cfg80211_add_iface,
 	.del_virtual_intf = rwnx_cfg80211_del_iface,
@@ -5394,13 +5430,13 @@ static struct cfg80211_ops rwnx_cfg80211_ops = {
 	.start_ap = rwnx_cfg80211_start_ap,
 	.change_beacon = rwnx_cfg80211_change_beacon,
 	.stop_ap = rwnx_cfg80211_stop_ap,
-	.set_monitor_channel = rwnx_cfg80211_set_monitor_channel,
+	.set_monitor_channel = rwnx_cfg80211_set_monitor_channel_op,
 	.probe_client = rwnx_cfg80211_probe_client,
 //	.mgmt_frame_register = rwnx_cfg80211_mgmt_frame_register,
-	.set_wiphy_params = rwnx_cfg80211_set_wiphy_params,
+	.set_wiphy_params = rwnx_cfg80211_set_wiphy_params_op,
 	.set_txq_params = rwnx_cfg80211_set_txq_params,
-	.set_tx_power = rwnx_cfg80211_set_tx_power,
-    .get_tx_power = rwnx_cfg80211_get_tx_power,
+	.set_tx_power = rwnx_cfg80211_set_tx_power_op,
+    .get_tx_power = rwnx_cfg80211_get_tx_power_op,
 	.set_power_mgmt = rwnx_cfg80211_set_power_mgmt,
 	.get_station = rwnx_cfg80211_get_station,
 	.remain_on_channel = rwnx_cfg80211_remain_on_channel,
@@ -6475,7 +6511,9 @@ static void __exit rwnx_mod_exit(void)
 }
 
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
+MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
 MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
 #endif
 
