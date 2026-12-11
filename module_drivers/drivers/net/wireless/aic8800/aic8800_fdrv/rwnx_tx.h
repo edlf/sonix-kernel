@@ -129,6 +129,8 @@ struct rwnx_sw_txhdr {
 	size_t map_len;
 	dma_addr_t dma_addr;
 	struct txdesc_api desc;
+	/* Management frames: the cookie for cfg80211_mgmt_tx_status() */
+	u64 mgmt_cookie;
 
     u8 raw_frame;
     u8 fixed_rate;
