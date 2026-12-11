@@ -314,7 +314,7 @@ static int setup_adc_irq(struct ingenic_adc *adc, struct device_node *np)
 		return -EINVAL;
 	}
 
-	adc->irq_domain = irq_domain_add_linear(np, adc->priv->aux_channels, &ingenic_adc_irq_domain_ops, (void *)adc);
+	adc->irq_domain = irq_domain_create_linear(of_fwnode_handle(np), adc->priv->aux_channels, &ingenic_adc_irq_domain_ops, (void *)adc);
 	if (!adc->irq_domain) {
 		return -ENOMEM;
 	}

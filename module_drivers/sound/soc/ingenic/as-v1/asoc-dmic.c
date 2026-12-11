@@ -369,7 +369,7 @@ static const struct snd_soc_component_driver ingenic_dmic_component = {
 static int dmic_gain_get(struct snd_kcontrol *kcontrol,
                          struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *codec = snd_soc_kcontrol_component(kcontrol);
+	struct snd_soc_component *codec = snd_kcontrol_chip(kcontrol);
 	struct ingenic_dmic *ingenic_dmic = snd_soc_component_get_drvdata(codec);
 	unsigned int value;
 	clk_prepare_enable(ingenic_dmic->clk_gate_dmic);
@@ -382,7 +382,7 @@ static int dmic_gain_get(struct snd_kcontrol *kcontrol,
 static int dmic_gain_put(struct snd_kcontrol *kcontrol,
                          struct snd_ctl_elem_value *ucontrol)
 {
-	struct snd_soc_component *codec = snd_soc_kcontrol_component(kcontrol);
+	struct snd_soc_component *codec = snd_kcontrol_chip(kcontrol);
 	struct ingenic_dmic *ingenic_dmic = snd_soc_component_get_drvdata(codec);
 	unsigned int value = ucontrol->value.integer.value[0];
 

@@ -883,8 +883,8 @@ static int ingenic_gpio_irq_init(struct ingenic_pinctrl *pctl,
 	if (!jzgc->irq)
 		return -EINVAL;
 
-	jzgc->irq_domain = irq_domain_add_linear(
-		np, jzgc->gc.ngpio, &ingenic_irq_domain_ops, (void *)jzgc);
+	jzgc->irq_domain = irq_domain_create_linear(
+		of_fwnode_handle(np), jzgc->gc.ngpio, &ingenic_irq_domain_ops, (void *)jzgc);
 	if (!jzgc->irq_domain)
 		return -ENOMEM;
 	irq_set_handler_data(jzgc->irq, jzgc);
