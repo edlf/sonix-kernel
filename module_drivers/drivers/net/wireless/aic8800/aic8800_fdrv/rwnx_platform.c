@@ -9,6 +9,7 @@
  */
 
 #include <linux/module.h>
+#include <linux/fs_struct.h>
 #include <linux/firmware.h>
 #include <linux/delay.h>
 #include <linux/vmalloc.h>
@@ -673,11 +674,23 @@ static int rwnx_load_firmware(u32 **fw_buf, const char *name,
 
 	AICWFDBG(LOGINFO, "%s :firmware path = %s  \n", __func__, path);
 
-	/* open the firmware file */
+	/* open the firmware file, in init's filesystem context: since
+	 * Linux 7.3 kthreads run in nullfs and cannot see the rootfs
+	 */
+#ifdef scoped_with_init_fs
+	scoped_with_init_fs() {
+		fp = filp_open(path, O_RDONLY, 0);
+	}
+#else
 	fp = filp_open(path, O_RDONLY, 0);
+#endif
 	if (IS_ERR_OR_NULL(fp)) {
-		AICWFDBG(LOGERROR, "%s: %s file failed to open\n", __func__,
-			 name);
+		if (IS_ERR(fp))
+			AICWFDBG(LOGERROR, "%s: %s failed to open: %ld\n",
+				 __func__, path, PTR_ERR(fp));
+		else
+			AICWFDBG(LOGERROR, "%s: %s failed to open: NULL\n",
+				 __func__, path);
 		*fw_buf = NULL;
 		__putname(path);
 		fp = NULL;
@@ -2555,14 +2568,22 @@ static int aic_load_firmware(u32 **fw_buf, char *fw_path, const char *name,
 
 	AICWFDBG(LOGINFO, "%s :firmware path = %s  \n", __func__, path);
 
-	/* open the firmware file */
+	/* open the firmware file, in init's filesystem context: since
+	 * Linux 7.3 kthreads run in nullfs and cannot see the rootfs
+	 */
+#ifdef scoped_with_init_fs
+	scoped_with_init_fs() {
+		fp = filp_open(path, O_RDONLY, 0);
+	}
+#else
 	fp = filp_open(path, O_RDONLY, 0);
-	if (IS_ERR(fp) || (!fp)) {
-		printk("%s: %s file failed to open\n", __func__, name);
+#endif
+	if (IS_ERR_OR_NULL(fp)) {
 		if (IS_ERR(fp))
-			printk("is_Err\n");
-		if ((!fp))
-			printk("null\n");
+			printk("%s: %s failed to open: %ld\n", __func__, path,
+			       PTR_ERR(fp));
+		else
+			printk("%s: %s failed to open: NULL\n", __func__, path);
 		*fw_buf = NULL;
 		__putname(path);
 		fp = NULL;
