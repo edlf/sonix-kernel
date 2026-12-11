@@ -7,7 +7,7 @@ ccflags-y += -DCONFIG_AIC_FW_PATH=\"/lib/firmware/aic8800d40_sdio_fw\"
 ccflags-y += -DCONFIG_PLATFORM_INGENIC_X1600
 ccflags-y += -DAICWF_SDIO_SUPPORT
 ccflags-y += -DCONFIG_RWNX_FULLMAC
-ccflags-y += -I$(srctree)/$(src) -I$(srctree)/$(src)/../aic8800_bsp
+ccflags-y += -I$(src) -I$(src)/../aic8800_bsp
 ccflags-y += -DAIC_TRACE_INCLUDE_PATH=$(src)
 ccflags-y += -DDEFAULT_COUNTRY_CODE=\"00\"
 

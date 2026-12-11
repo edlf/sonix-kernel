@@ -20,11 +20,11 @@ else
 endif
 
 
-LD_ARGS 	:= -m elf32ltsmip -T $(srctree)/$(src)/ld.script -Ttext $(XIMAGE_LOADADDR) -Bstatic -EL
+LD_ARGS 	:= -m elf32ltsmip -T $(src)/ld.script -Ttext $(XIMAGE_LOADADDR) -Bstatic -EL
 OBJCOPY_ARGS 	:= -O elf32-tradlittlemips
 
-ENTRY 		:= $(srctree)/$(src)/entry
-FILESIZE 	:= $(srctree)/$(src)/filesize
+ENTRY 		:= $(src)/entry
+FILESIZE 	:= $(src)/filesize
 
 KBUILD_CFLAGS := $(shell echo $(KBUILD_CFLAGS) | sed -e "s/-pg//")
 KBUILD_CFLAGS := $(filter-out -fstack-protector -fno-stack-check -fstack-protector-strong, $(KBUILD_CFLAGS))
@@ -49,7 +49,7 @@ $(obj)/head.o: $(obj)/head.S $(obj)/vmlinux.bin.gz vmlinux
 	-I./include \
 	-c -o $(obj)/head.o $<
 
-$(obj)/vmlinuz: $(OBJS) $(srctree)/$(src)/ld.script $(obj)/vmlinux.bin.gz $(obj)/dummy.o
+$(obj)/vmlinuz: $(OBJS) $(src)/ld.script $(obj)/vmlinux.bin.gz $(obj)/dummy.o
 	$(OBJCOPY) \
 		--add-section=.image=$(obj)/vmlinux.bin.gz \
 		--set-section-flags=.image=contents,alloc,load,readonly,data \
@@ -68,7 +68,7 @@ uImage: $(VMLINUX) vmlinux.bin
 	rm -f $(obj)/vmlinux.bin.gz
 	gzip -9 $(obj)/vmlinux.bin
 	mkimage -A mips -O linux -T kernel -C gzip \
-		-a $(LOADADDR) -e $(shell sh $(srctree)/$(src)/tools/entry $(NM) $(VMLINUX) ) \
+		-a $(LOADADDR) -e $(shell sh $(src)/tools/entry $(NM) $(VMLINUX) ) \
 		-n 'Linux-$(KERNELRELEASE)' \
 		-d $(obj)/vmlinux.bin.gz $(obj)/uImage
 xImage: zImage
