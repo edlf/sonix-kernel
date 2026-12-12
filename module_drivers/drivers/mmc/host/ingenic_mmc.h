@@ -116,7 +116,6 @@ struct ingenic_mmc_host {
 	struct device               *dev;
 	struct clk                  *clk_cgu;
 	struct clk                  *clk_gate;
-	struct regulator            *power;
 	struct mmc_request          *mrq;
 	struct mmc_command          *cmd;
 	struct mmc_data             *data;

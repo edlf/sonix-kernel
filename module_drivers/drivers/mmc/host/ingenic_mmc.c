@@ -1148,30 +1148,35 @@ EXPORT_SYMBOL(jzmmc_clk_ctrl);
 /*
  * Other mmc_ops except request.
  */
-static inline void ingenic_mmc_power_on(struct ingenic_mmc_host *host)
+/*
+ * The card's VCC: the host's vmmc-supply if the device tree gives one (the
+ * MMC core then powers the card off when the slot is empty, around a
+ * suspend and at a shutdown or reboot, and power-cycles it to reset it),
+ * else the old ingenic,pwr GPIO, else nothing (VCC always on).
+ */
+static inline void ingenic_mmc_power_on(struct ingenic_mmc_host *host,
+					unsigned short vdd)
 {
+	struct mmc_host *mmc = host->mmc;
+
 	dev_vdbg(host->dev, "power_on\n");
 
-	if (!IS_ERR(host->power)) {
-		/* if(!regulator_is_enabled(host->power)) */
-		/*  regulator_enable(host->power); */
-
-	} else if (host->pdata->gpio) {
+	if (!IS_ERR(mmc->supply.vmmc))
+		mmc_regulator_set_ocr(mmc, mmc->supply.vmmc, vdd);
+	else if (host->pdata->gpio && host->pdata->gpio->pwr)
 		set_pin_status(host->pdata->gpio->pwr, 1);
-	}
 }
 
 static inline void ingenic_mmc_power_off(struct ingenic_mmc_host *host)
 {
+	struct mmc_host *mmc = host->mmc;
+
 	dev_vdbg(host->dev, "power_off\n");
 
-	if (!IS_ERR(host->power)) {
-		/* if(regulator_is_enabled(host->power)) */
-		/*  regulator_disable(host->power); */
-
-	} else if (host->pdata->gpio) {
+	if (!IS_ERR(mmc->supply.vmmc))
+		mmc_regulator_set_ocr(mmc, mmc->supply.vmmc, 0);
+	else if (host->pdata->gpio && host->pdata->gpio->pwr)
 		set_pin_status(host->pdata->gpio->pwr, 0);
-	}
 }
 
 static int ingenic_mmc_get_read_only(struct mmc_host *mmc)
@@ -1281,11 +1286,12 @@ static void ingenic_mmc_set_ios(struct mmc_host *mmc, struct mmc_ios *ios)
 	}
 
 	switch (ios->power_mode) {
-	case MMC_POWER_ON:
 	case MMC_POWER_UP:
+		ingenic_mmc_power_on(host, ios->vdd);
+		fallthrough;
+	case MMC_POWER_ON:
 		host->cmdat_def |= CMDAT_INIT;
 		set_bit(INGENIC_MMC_CARD_NEED_INIT, &host->flags);
-		ingenic_mmc_power_on(host);
 		break;
 	case MMC_POWER_OFF:
 		ingenic_mmc_power_off(host);
@@ -1645,6 +1651,13 @@ static int mmc_ingenic_probe(struct platform_device *pdev)
 	if (!mmc)
 		return -ENOMEM;
 
+	/* vmmc-supply, if any; none (the SDIO Wi-Fi host) is not an error */
+	ret = mmc_regulator_get_supply(mmc);
+	if (ret) {
+		mmc_free_host(mmc);
+		return dev_err_probe(&pdev->dev, ret, "vmmc-supply\n");
+	}
+
 	host = mmc_priv(mmc);
 
 	of_device_id = of_match_node(mmc_ingenic_of_match, pdev->dev.of_node);
@@ -1690,10 +1703,6 @@ static int mmc_ingenic_probe(struct platform_device *pdev)
 		return host->irq;
 	}
 
-	/* host->power = regulator_get(host->dev, "cpu_mem12"); */
-	/* if (IS_ERR(host->power)) { */
-	/*  dev_warn(host->dev, "vmmc regulator missing\n"); */
-	/* } */
 	if (host->pdata->pio_mode)
 		set_bit(INGENIC_MMC_USE_PIO, &host->flags);
 
@@ -1755,14 +1764,13 @@ static void mmc_ingenic_remove(struct platform_device *pdev)
 	mmc_free_host(host->mmc);
 	sysfs_remove_group(&pdev->dev.kobj, &ingenic_mmc_attr_group);
 
-	ingenic_mmc_power_off(host);
+	/* mmc_remove_host() powered the card off */
 	if (host->pdata->removal == REMOVABLE)
 		free_irq(gpiod_to_irq(host->pdata->gpio->cd), host);
 
 	free_irq(host->irq, host);
 	ingenic_mmc_gpio_deinit(host);
 	devm_iounmap(&pdev->dev, (void __iomem *)host->decshds[0].dma_desc);
-	/* regulator_put(host->power); */
 	ingenic_mmc_clk_onoff(host, 0);
 
 	clk_put(host->clk_cgu);
