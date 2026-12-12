@@ -112,8 +112,10 @@
 	};
 
 	/*
-	 * microSD power, PC25 high = on (soc_msc.sh). The MSC driver never
-	 * switches its power GPIO, so the slot stays powered.
+	 * microSD power, PC25 high = on (soc_msc.sh): msc1's vmmc-supply. The
+	 * MMC core switches it: off while the slot is empty, in a suspend and
+	 * at a shutdown or reboot, and off then on to reset a card. 50 ms off
+	 * at least, for VCC to fall below 0.5 V before the next power-up.
 	 */
 	reg_sd: regulator-sd {
 		compatible = "regulator-fixed";
@@ -123,7 +125,7 @@
 		gpio = <&gpc 25 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
 		enable-active-high;
 		startup-delay-us = <10000>;
-		regulator-always-on;
+		off-on-delay-us = <50000>;
 	};
 
 	/* the DAC's power switch, PB02 high = on (codec_cs43131.sh) */
@@ -537,6 +539,7 @@
 	cap-sd-highspeed;
 	ingenic,removal-removable;
 	ingenic,cd-gpios = <&gpb 22 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+	vmmc-supply = <&reg_sd>;
 };
 
 &otg {
