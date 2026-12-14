@@ -330,10 +330,7 @@
 	status = "disabled";
 };
 
-&cpufreq {
-	/* no X1600 support in ingenic-cpufreq yet */
-	status = "disabled";
-};
+#include "hiby_cpufreq.dtsi"
 
 &pdma {
 	status = "okay";

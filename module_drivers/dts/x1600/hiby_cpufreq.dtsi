@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * CPU frequency steps for the HiBy X1600 players (R1, R3 Pro II).
+ *
+ * U-Boot picks APLL (1104 MHz stock, 1200..1400 with --overclock). On the
+ * X1600 ingenic-cpufreq keeps only the steps equal to APLL/n: the CPU stays
+ * on APLL, because switching it to MPLL at run time hung the R1. So this
+ * one table holds the steps for every APLL rate in use and the others drop
+ * out at boot.
+ *
+ * No cpu-core-supply: DCDC2 (inferred to be VCORE) stays at its fixed
+ * 1.1 V, so the voltages below are informative only. (HiBy's stock table,
+ * 1200..200 MHz at 0.9 V, was never applied: CPU_FREQ was off, and 0.9 V
+ * hangs the R1.)
+ */
+
+&cpufreq {
+	status = "okay";
+	operating-points = <
+		/* kHz     uV */
+		1400000 1100000		/* APLL 1400 */
+		1200000 1100000		/* APLL 1200 */
+		1104000 1100000		/* APLL 1104 (stock) */
+		 700000 1100000		/* APLL 1400/2 */
+		 600000 1100000		/* APLL 1200/2 */
+		 552000 1100000		/* APLL 1104/2 */
+		 400000 1100000		/* APLL 1200/3 */
+		 368000 1100000		/* APLL 1104/3 */
+		 350000 1100000		/* APLL 1400/4 */
+		 300000 1100000		/* APLL 1200/4 */
+		 276000 1100000		/* APLL 1104/4 */
+		 200000 1100000		/* APLL 1400/7 */
+	>;
+};
