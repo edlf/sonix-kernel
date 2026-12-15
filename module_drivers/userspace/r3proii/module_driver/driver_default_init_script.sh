@@ -1,21 +1,20 @@
 #!/bin/sh
 #
-# driver_default_init_script.sh -- the R3 Pro II's module list, for the 6.6
-# kernel.
+# driver_default_init_script.sh -- the R3 Pro II's module list.
 #
-# /etc/init.d/S11module_driver_default runs it from /module_driver/. On 4.4
-# every driver was a HiBy module, configured by the parameters of its own
-# script. On 6.6 they are all built into the kernel and configured by the
-# device tree (hiby_r3proii.dts), the radio's power included, so there is
+# /etc/init.d/S11module_driver_default runs it from /module_driver/. On the
+# stock firmware every driver was a HiBy module, configured by the parameters
+# of its own script. Here they are all built into the kernel and configured by
+# the device tree (hiby_r3proii.dts), the radio's power included, so there is
 # nothing left to load at boot: brcmfmac, the only module, is loaded by
 # wlbt-wifi when Wi-Fi goes on. charger_setup.sh applies the player's charge
 # limit flag to the chargers.
 #
-# Where each line of the 4.4 list went:
+# Where each line of the stock list went:
 #
 #   utils.sh, soc_utils.sh     HiBy helpers for the other modules: not needed;
 #                              the 32 kHz LPO (rtc32k) is a pin state of msc0
-#   rmem_manager.sh            the rmem= reserve: not used by 6.6
+#   rmem_manager.sh            the rmem= reserve: not used
 #   soc_i2c.sh, i2c_gpio_add.sh   I2C0/1 and the GPIO I2C bus 3 (PB02/PB03,
 #                              the codecs'): device tree
 #   axp2101.sh                 built in (HIBY_AXP2101), regulators in the DT
