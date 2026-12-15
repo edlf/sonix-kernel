@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# r1_wireless_select.sh -- the R1's Wi-Fi/Bluetooth modules, for the 6.6 kernel.
+# r1_wireless_select.sh -- the R1's Wi-Fi/Bluetooth modules.
 #
 # The R1 comes with one of two radio chips, on the same SDIO slot (msc0) and
 # the same WL_REG_ON pin (PB03), and the SoC says which:
@@ -10,7 +10,7 @@
 #   X1600HN  id 0x4900   AIC8800D80
 #
 # The axp2101 driver (built in) reads the ID from the efuse into
-# /sys/module/axp2101/parameters/detected_soc_id, as on 4.4. Only one side may
+# /sys/module/axp2101/parameters/detected_soc_id, as on stock. Only one side may
 # be loaded: both drive PB03, and both register a "bluetooth" rfkill.
 #
 #   BCM  hiby-bt-power.ko: the bcm_wlbt_power node of the device tree, the
@@ -31,7 +31,7 @@ SOC_ID_FILE=/sys/module/axp2101/parameters/detected_soc_id
 SOC_VALID_FILE=/sys/module/axp2101/parameters/detected_soc_id_valid
 BCM_RADIO=/sys/devices/platform/bcm_wlbt_power
 
-# The 4.4 aic8800_bsp.r1 parameters, without gpio_wlan_wake_host and
+# The stock aic8800_bsp.r1 parameters, without gpio_wlan_wake_host and
 # aic8800d40_rx_phase_val, which no module has.
 AIC_BSP_ARGS="wlan_mmc_num=0 gpio_wlan_power_on=-1 wifi_power_valid_level=0 gpio_wlan_reg_on=PB03 early_power_off=1 fw_poll_us=500"
 
