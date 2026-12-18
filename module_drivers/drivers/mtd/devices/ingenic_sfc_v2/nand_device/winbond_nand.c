@@ -113,6 +113,17 @@ static struct ingenic_sfcnand_base_param winbond_param[WINBOND_DEVICES_NUM] = {
 		 * shows only the first 20, and LUT-F still tells a full table.
 		 */
 		.bbm_lut_entries = 20,
+		/*
+		 * TB=1 BP3..0=0001. Not checked against the W25N04KV's own
+		 * datasheet either: the W25N04LW's table (rev. D, 7.8) gives
+		 * it as the lower 1/1024 (512 KiB, blocks 0 to 3 here); read
+		 * as a block count, as the ZB35Q01C's is, it is blocks 0
+		 * and 1. Either way it guards block 0, which the boot ROM
+		 * reads, and nothing past the uboot partition; the software
+		 * guard below covers all four blocks.
+		 */
+		.boot_protect = 0x0c,
+		.boot_protect_blocks = 4,
 	},
 };
 

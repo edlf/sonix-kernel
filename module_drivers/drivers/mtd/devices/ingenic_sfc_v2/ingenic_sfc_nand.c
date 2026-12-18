@@ -232,7 +232,19 @@ static uint32_t boot_protect_end;
 
 static bool boot_protected(loff_t addr)
 {
-	return addr < READ_ONCE(boot_protect_end);
+	static bool stack_shown;
+
+	if (addr >= READ_ONCE(boot_protect_end))
+		return false;
+	/* who tried: nothing but the recovery, which lifts it first, should */
+	pr_warn_ratelimited("sfc nand: write or erase at 0x%llx refused (boot_protect), from %s[%d]\n",
+			    (unsigned long long)addr, current->comm,
+			    task_pid_nr(current));
+	if (!stack_shown) {
+		stack_shown = true;
+		dump_stack();
+	}
+	return true;
 }
 
 static int ingenic_sfcnand_erase(struct mtd_info *mtd, struct erase_info *instr)
