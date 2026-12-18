@@ -668,9 +668,17 @@
 	vmmc-supply = <&reg_sd>;
 };
 
+/*
+ * The fusb302's data role reaches the DWC2 as its ID, through the PHY's
+ * override (otg_phy below), and the DWC2 must hear the change to start or stop
+ * its host side: not external-id-pin (CONFIG_USB_DWC2_EXT_ID_PIN), which masks
+ * the Connector ID Status Change interrupt. Port power is the fusb302's
+ * vbus-supply, the MP2731's boost.
+ */
 &otg {
 	dr_mode = "otg";
 	status = "okay";
+	/delete-property/ external-id-pin;
 };
 
 &otg_phy {

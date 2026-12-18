@@ -539,13 +539,26 @@
 	vmmc-supply = <&reg_sd>;
 };
 
+/*
+ * Host mode follows the ID line the TCS1421 drives into the PHY: low once it
+ * has attached as a source (a DAC on the port). The DWC2 must hear the change,
+ * so not external-id-pin (CONFIG_USB_DWC2_EXT_ID_PIN): that masks the
+ * Connector ID Status Change interrupt, and with no role switch on the R1
+ * nothing else starts the host side. The TCS1421 also gives up on the attach
+ * when VBUS does not follow within a few seconds, so the port power has to
+ * come up at once.
+ */
 &otg {
 	dr_mode = "otg";
 	status = "okay";
+	/delete-property/ external-id-pin;
 };
 
+/* PC24 as the controller's DRVVBUS: port power in host mode, as on 4.4 */
 &otg_phy {
 	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&drvvbus_pin>;
 };
 
 /*
