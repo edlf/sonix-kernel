@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0
 //
-// hiby-earpods-adc -- the buttons of a wired headset remote (Apple EarPods
+// hiby-headphone-remote -- the buttons of a wired headset remote (Apple EarPods
 // style) on the HiBy R1 and R3 Pro II, read as a voltage on an SADC AUX
 // channel and reported as the input device "earpods_adc": a port of the 4.4
 // kernel's sa_earpods_adc, derived from sa_earpods_adc.c by Mattia D'Oronzo
 // (hiby-custom-kernel, GPL-2.0).
 //
-//   compatible = "hiby,earpods-adc";
+//   compatible = "hiby,headphone-remote";
 //   hiby,adc-channel = <2>;            the microphone line
 //   hiby,switch = "headset";           hiby-sound-switch's switch that says a
 //                                      headset is plugged in; none: always
@@ -545,7 +545,7 @@ static int earpods_adc_resume(struct device *dev)
 static DEFINE_SIMPLE_DEV_PM_OPS(earpods_adc_pm_ops, earpods_adc_suspend, earpods_adc_resume);
 
 static const struct of_device_id earpods_adc_of_match[] = {
-	{ .compatible = "hiby,earpods-adc" },
+	{ .compatible = "hiby,headphone-remote" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, earpods_adc_of_match);
@@ -553,7 +553,7 @@ MODULE_DEVICE_TABLE(of, earpods_adc_of_match);
 static struct platform_driver earpods_adc_driver = {
 	.probe = earpods_adc_probe,
 	.driver = {
-		.name = "hiby-earpods-adc",
+		.name = "hiby-headphone-remote",
 		.of_match_table = earpods_adc_of_match,
 		.dev_groups = earpods_adc_groups,
 		.pm = pm_sleep_ptr(&earpods_adc_pm_ops),
@@ -561,6 +561,6 @@ static struct platform_driver earpods_adc_driver = {
 };
 module_platform_driver(earpods_adc_driver);
 
-MODULE_DESCRIPTION("Headset remote buttons of the HiBy R1 and R3 Pro II");
+MODULE_DESCRIPTION("HiBy headphone remote: headset buttons of the R1 and R3 Pro II");
 MODULE_AUTHOR("Mattia D'Oronzo <doronzomattia26@icloud.com>");
 MODULE_LICENSE("GPL");

@@ -29,7 +29,7 @@
 #   soc_aic.sh, soc_msc.sh, soc_adc.sh, soc_efuse.sh   built in; the efuse
 #                              driver gives /proc/jz/efuse/efuse_chip_id
 #   sa_sound_switch.sh, sa_earpods_adc.sh   built in (HIBY_SOUND_SWITCH,
-#                              HIBY_EARPODS_ADC), balanced detect on PC24
+#                              HIBY_HEADPHONE_REMOTE), balanced detect on PC24
 #   sa_sound_hbc3000.sh, codec_cs43198_dual.sh,
 #   x1600_hiby_r3proii_sound_card.sh   built in (the hiby,hbc3000,
 #                              hiby,cs43198-dual and hiby,r3proii-sound nodes)

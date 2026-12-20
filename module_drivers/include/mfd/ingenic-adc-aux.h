@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
  * Reads of the Ingenic SADC AUX channels (ingenic_adc_aux.c) for the
- * drivers that poll them: the HiBy ADC keys, earpods and sound switch,
+ * drivers that poll them: the HiBy ADC keys, headphone remote and sound switch,
  * and the panel ID.
  */
 #ifndef __MFD_INGENIC_ADC_AUX_H__

@@ -13,8 +13,8 @@ config HIBY_SOUND_SWITCH
 	  read from a pin or an SADC AUX channel, as the switch class of
 	  the 4.4 kernel's sa_sound_switch: /sys/class/switch/NAME/state.
 
-config HIBY_EARPODS_ADC
-	tristate "HiBy R1 / R3 Pro II headset remote"
+config HIBY_HEADPHONE_REMOTE
+	tristate "HiBy headphone remote (R1 / R3 Pro II)"
 	depends on MFD_INGENIC_SADC_AUX && OF
 	depends on HIBY_SOUND_SWITCH
 	help

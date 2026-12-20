@@ -23,7 +23,7 @@
 //   switch_on    write a switch's name: report it plugged
 //   switch_off   write a switch's name: report it unplugged
 //
-// hiby_sound_switch_get() gives another driver (hiby-earpods-adc) a state.
+// hiby_sound_switch_get() gives another driver (hiby-headphone-remote) a state.
 
 #include <linux/device.h>
 #include <linux/gpio/consumer.h>

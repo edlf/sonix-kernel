@@ -27,7 +27,7 @@
 #   codec_cs43131.sh, x1600_hiby_r1_sound_card.sh   built in (SND_SOC_CS43130,
 #                              SND_ASOC_INGENIC_HIBY_R1)
 #   sa_sound_switch.sh, sa_earpods_adc.sh   built in (HIBY_SOUND_SWITCH,
-#                              HIBY_EARPODS_ADC)
+#                              HIBY_HEADPHONE_REMOTE)
 #   cst8xx_touch.sh            built in (TOUCHSCREEN_HIBY_CST8XX)
 #   keyboard_adc_multifunc.sh  built in (HIBY_ADC_KEYS)
 #   leds_pwm_add.sh            pwm-leds "red" and "blue" (LEDS_PWM), red on the
