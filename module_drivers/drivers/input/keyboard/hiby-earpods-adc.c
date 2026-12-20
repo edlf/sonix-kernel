@@ -3,7 +3,8 @@
 // hiby-earpods-adc -- the buttons of a wired headset remote (Apple EarPods
 // style) on the HiBy R1 and R3 Pro II, read as a voltage on an SADC AUX
 // channel and reported as the input device "earpods_adc": a port of the 4.4
-// kernel's sa_earpods_adc.
+// kernel's sa_earpods_adc, derived from sa_earpods_adc.c by Mattia D'Oronzo
+// (hiby-custom-kernel, GPL-2.0).
 //
 //   compatible = "hiby,earpods-adc";
 //   hiby,adc-channel = <2>;            the microphone line
@@ -20,6 +21,7 @@
 //                                      end after this gap
 //   hiby,raw-events = <1>;             the centre button's mode at probe
 //   hiby,debounce-polls = <2>;         1-5
+//   hiby,release-guard-ms = <50>;      0-500
 //
 // The centre button, raw_events 1 (the default): KEY_PLAYPAUSE 1 on the
 // press, 0 on the release, as it happens. The player times clicks and holds
@@ -33,6 +35,12 @@
 //
 // A button, and its release, counts only once hiby,debounce-polls polls in a
 // row agree; 1 is the 4.4 driver's behaviour.
+//
+// Letting go of the centre button, the voltage climbs back through the volume
+// buttons' windows. Straight from the centre button, and for
+// hiby,release-guard-ms after it, a volume window is no button: a slow climb
+// otherwise reported a volume key between two clicks, which ended the
+// player's click count.
 //
 // On the platform device, earpods_adc/:
 //   earpods_adc_sw   polling runs while "on" (it reads 1 or 0)
@@ -64,6 +72,7 @@
 #define EARPODS_SETTLE_POLLS	10
 #define EARPODS_START_DELAY	msecs_to_jiffies(500)	// from "on" or resume to the first poll
 #define EARPODS_DEBOUNCE_MAX	5
+#define EARPODS_GUARD_MAX_MS	500
 
 struct earpods_adc;
 struct earpods_key;
@@ -107,6 +116,8 @@ struct earpods_adc {
 	int cand;			// window seen at the last poll, -1: none
 	u32 cand_polls;			// for how many polls in a row
 	int active;			// the debounced one, -1: none
+	int guard_polls;		// hiby,release-guard-ms in polls
+	int guard;			// polls left in which a volume window is no button
 };
 
 static void earpods_report(struct input_dev *input, int code, int value)
@@ -210,6 +221,7 @@ static void earpods_release_all(struct earpods_adc *ea)
 	ea->cand = -1;
 	ea->cand_polls = 0;
 	ea->active = -1;
+	ea->guard = 0;
 }
 
 static int earpods_window(struct earpods_adc *ea, int mv)
@@ -227,7 +239,13 @@ static int earpods_window(struct earpods_adc *ea, int mv)
 static void earpods_scan(struct earpods_adc *ea, int mv)
 {
 	int idx = earpods_window(ea, mv);
+	int prev = ea->active;
 	int i;
+
+	if (idx > 0 && (ea->active == 0 || ea->guard > 0))
+		idx = -1;
+	if (ea->guard > 0)
+		ea->guard--;
 
 	if (idx == ea->cand) {
 		if (ea->cand_polls < ea->debounce)
@@ -238,6 +256,8 @@ static void earpods_scan(struct earpods_adc *ea, int mv)
 	}
 	if (ea->cand_polls >= ea->debounce)
 		ea->active = ea->cand;
+	if (prev == 0 && ea->active != 0)
+		ea->guard = ea->guard_polls;
 	for (i = 0; i < ea->nkeys; i++)
 		ea->keys[i].process(ea, &ea->keys[i], ea->active == i);
 }
@@ -398,7 +418,7 @@ static void earpods_adc_stop(void *data)
 static int earpods_adc_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
-	u32 hold = 500, repeat = 200, gap = 500, raw = 1, range[2];
+	u32 hold = 500, repeat = 200, gap = 500, raw = 1, guard = 50, range[2];
 	struct earpods_adc *ea;
 	struct input_dev *input;
 	struct earpods_key *key;
@@ -425,6 +445,8 @@ static int earpods_adc_probe(struct platform_device *pdev)
 	ea->debounce = 2;
 	device_property_read_u32(dev, "hiby,debounce-polls", &ea->debounce);
 	ea->debounce = clamp_val(ea->debounce, 1, EARPODS_DEBOUNCE_MAX);
+	device_property_read_u32(dev, "hiby,release-guard-ms", &guard);
+	ea->guard_polls = earpods_polls(min_t(u32, guard, EARPODS_GUARD_MAX_MS), ea->poll_ms);
 	ea->cand = -1;
 	ea->active = -1;
 	if (device_property_read_string(dev, "hiby,switch", &ea->switch_name))
@@ -540,4 +562,5 @@ static struct platform_driver earpods_adc_driver = {
 module_platform_driver(earpods_adc_driver);
 
 MODULE_DESCRIPTION("Headset remote buttons of the HiBy R1 and R3 Pro II");
+MODULE_AUTHOR("Mattia D'Oronzo <doronzomattia26@icloud.com>");
 MODULE_LICENSE("GPL");
