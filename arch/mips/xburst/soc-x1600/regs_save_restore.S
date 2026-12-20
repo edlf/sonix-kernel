@@ -32,11 +32,7 @@ _regs_stack:
 	.space 140,0
 
 	.text
-	.global save_goto
-	.align 2
-	.ent save_goto,0
-	LEAF(save_goto)
-save_goto:
+LEAF(save_goto)
 	.set	push
 	.set	noreorder
 	.set	noat
@@ -111,11 +107,7 @@ save_goto:
 	END(save_goto)
 
 	.text
-	.global restore_goto
-	.align 2
-	.ent restore_goto,0
-	LEAF(restore_goto)
-restore_goto:
+LEAF(restore_goto)
 	.set	push
 	.set	noreorder
 	.set	noat
