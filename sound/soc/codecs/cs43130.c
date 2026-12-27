@@ -2341,7 +2341,10 @@ static struct snd_soc_component_driver soc_component_dev_cs43130 = {
 	.num_controls		= ARRAY_SIZE(cs43130_snd_controls),
 	.set_sysclk		= cs43130_component_set_sysclk,
 	.set_pll		= cs43130_set_pll,
-	.idle_bias_on		= 1,
+	/*
+	 * No idle_bias_on: with it DAPM takes a runtime PM reference at its
+	 * first run and never drops it, so the chip was never powered off.
+	 */
 	.use_pmdown_time	= 1,
 	.endianness		= 1,
 };
@@ -2681,7 +2684,13 @@ err:
 	return ret;
 }
 
+/*
+ * The system sleep callbacks keep the runtime PM status true: without any,
+ * the PM core marks the device active at a resume, its supplies still off.
+ */
 static const struct dev_pm_ops cs43130_runtime_pm = {
+	SET_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend,
+				pm_runtime_force_resume)
 	SET_RUNTIME_PM_OPS(cs43130_runtime_suspend, cs43130_runtime_resume,
 			   NULL)
 };
