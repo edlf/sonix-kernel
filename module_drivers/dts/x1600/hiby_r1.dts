@@ -513,15 +513,20 @@
 	keep-power-in-suspend;
 	ingenic,removal-manual;
 	/*
-	 * No cap-sdio-irq: as on stock, the MMC core polls the card. With the
-	 * in-band SDIO interrupt on, Wi-Fi found no networks (2026-12-04).
+	 * No cap-sdio-irq: with the in-band SDIO interrupt on, Wi-Fi found no
+	 * networks (2026-12-04). The BCM side has its host wake line instead
+	 * (wifi@1 below): without it the MMC core polls the card every 10 ms.
 	 */
 	#address-cells = <1>;
 	#size-cells = <0>;
 
+	/* host wake on PA08 (cywdhd.r1), which the NVRAM's muxenab=0x10 drives */
 	wifi: wifi@1 {
 		compatible = "brcm,bcm4329-fmac";
 		reg = <1>;
+		interrupt-parent = <&gpa>;
+		interrupts = <8 IRQ_TYPE_LEVEL_HIGH INGENIC_GPIO_NOBIAS>;
+		interrupt-names = "host-wake";
 	};
 };
 
