@@ -11,7 +11,9 @@
 //   hiby,switch = "headset";           hiby-sound-switch's switch that says a
 //                                      headset is plugged in; none: always
 //   mic-supply = <...>;                optional, the microphone bias
-//   poll-interval = <10>;              ms
+//   poll-interval = <10>;              ms, while there is a remote to read;
+//                                      with no headset, or a plug without a
+//                                      remote, 200 ms
 //   hiby,play-pause-mv = <0 10>;       mV windows of the buttons,
 //   hiby,volume-up-mv = <50 250>;      min <= mV < max; the volume buttons
 //   hiby,volume-down-mv = <350 550>;   are optional
@@ -50,8 +52,9 @@
 // /sys/devices/platform/earpods_adc/earpods_adc/. After a headset is plugged
 // in, readings in the centre button's window are ignored for up to ten polls.
 // As on 4.4 the microphone bias is on from probe, and off while polling finds
-// no headset or polling is switched off. Unplug, switch off, suspend and
-// unbind release whatever is held, so no key stays down.
+// no headset or polling is switched off. Unlike there it is also off for a plug
+// without a remote, whose microphone ring is grounded. Unplug, switch off,
+// suspend and unbind release whatever is held, so no key stays down.
 
 #include <linux/device.h>
 #include <linux/input.h>
@@ -70,6 +73,10 @@
 #include <mfd/ingenic-adc-aux.h>
 
 #define EARPODS_SETTLE_POLLS	10
+// Between polls with nothing to read, only the switch to watch. The switch
+// itself needs three of its polls (200 ms) to change state, so an unplug and
+// a plug-in are both still seen.
+#define EARPODS_IDLE_POLL_MS	200
 #define EARPODS_START_DELAY	msecs_to_jiffies(500)	// from "on" or resume to the first poll
 #define EARPODS_DEBOUNCE_MAX	5
 #define EARPODS_GUARD_MAX_MS	500
@@ -285,6 +292,7 @@ static void earpods_unplugged(struct earpods_adc *ea)
 static void earpods_adc_work(struct work_struct *work)
 {
 	struct earpods_adc *ea = container_of(work, struct earpods_adc, work.work);
+	u32 delay_ms = ea->poll_ms;
 	int mv;
 
 	mutex_lock(&ea->lock);
@@ -294,15 +302,19 @@ static void earpods_adc_work(struct work_struct *work)
 	// No switch driver answers: taken as plugged in, as on 4.4.
 	if (ea->switch_name && hiby_sound_switch_get(ea->switch_name) == 0) {
 		earpods_unplugged(ea);
+		delay_ms = max_t(u32, delay_ms, EARPODS_IDLE_POLL_MS);
 		goto next;
 	}
 
-	earpods_mic_power(ea, true);
 	// Ten polls in the centre button's window after plugging in: a plug
 	// without a remote (its microphone ring grounded). Nothing more until
-	// it is unplugged, as on 4.4.
-	if (!ea->settle && !ea->ready)
+	// it is unplugged, as on 4.4, and no bias into the grounded ring.
+	if (!ea->settle && !ea->ready) {
+		earpods_mic_power(ea, false);
+		delay_ms = max_t(u32, delay_ms, EARPODS_IDLE_POLL_MS);
 		goto next;
+	}
+	earpods_mic_power(ea, true);
 	mv = ingenic_adc_aux_read_mv(ea->channel);
 	if (mv < 0)
 		goto next;
@@ -320,7 +332,7 @@ static void earpods_adc_work(struct work_struct *work)
 	}
 
 next:
-	queue_delayed_work(system_freezable_wq, &ea->work, msecs_to_jiffies(ea->poll_ms));
+	queue_delayed_work(system_freezable_wq, &ea->work, msecs_to_jiffies(delay_ms));
 out:
 	mutex_unlock(&ea->lock);
 }
