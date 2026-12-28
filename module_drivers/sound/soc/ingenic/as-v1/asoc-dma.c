@@ -78,8 +78,18 @@ module_param(asoc_dma_debug, int, 0644);
 		}                                                          \
 	} while (0)
 
-#define INGENIC_DMA_BUFFERSIZE_PREALLOC	(32 * 1024)
-#define INGENIC_DMA_BUFFERSIZE_MAX	(128 * 1024)
+/*
+ * One interrupt a period: 64 KiB is 186 ms at 24/44.1 and 43 ms at 24/192,
+ * with the buffer still four of them. A descriptor counts up to 16 MiB.
+ */
+#define INGENIC_DMA_BUFFERSIZE_MAX	(256 * 1024)
+#define INGENIC_DMA_PERIODSIZE_MAX	(64 * 1024)
+/*
+ * All of it from boot. ALSA holds the buffer to what is preallocated (32 KiB
+ * here made that 21 ms at 24/192, 375 interrupts a second), and after a while
+ * there is seldom 256 KiB in one piece left to allocate at an open.
+ */
+#define INGENIC_DMA_BUFFERSIZE_PREALLOC	INGENIC_DMA_BUFFERSIZE_MAX
 struct ingenic_dma_pcm {
 	struct dma_chan *chan[SNDRV_PCM_STREAM_LAST + 1];
 	struct snd_soc_component_driver dai;
@@ -856,7 +866,7 @@ static int ingenic_pcm_open(struct snd_soc_component *component,
 		dma_data = snd_soc_dai_get_dma_data(cpu_dai, substream);
 		memset(&hw, 0, sizeof(hw));
 		hw.buffer_bytes_max = INGENIC_DMA_BUFFERSIZE_MAX;
-		hw.period_bytes_max = (32 * 1024);
+		hw.period_bytes_max = INGENIC_DMA_PERIODSIZE_MAX;
 		hw.period_bytes_min = 1024;
 		hw.periods_max = 64; /*INGENIC PDMA LIMITE*/
 		hw.periods_min = 4;
