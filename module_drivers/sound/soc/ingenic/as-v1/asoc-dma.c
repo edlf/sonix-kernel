@@ -189,7 +189,7 @@ static void ingenic_pcm_adapt_sequence(struct snd_soc_component *component,
 	if (!aic_if_send_invalid_data)
 		return;
 
-	aic_clk_ctrl(aic, true);
+	aic_clk_ctrl(aic, STREAM_PLAY, true);
 	dma_buf = pcm_alloc_coherent(aic, period_size);
 	memset(dma_buf, 0, period_size);
 	/*
@@ -210,7 +210,7 @@ static void ingenic_pcm_adapt_sequence(struct snd_soc_component *component,
 	dma_handle = virt_to_phys(dma_buf);
 	dma_free_coherent(aic, period_size, (void *)CKSEG1ADDR(dma_buf),
 			  dma_handle);
-	aic_clk_ctrl(aic, false);
+	aic_clk_ctrl(aic, STREAM_PLAY, false);
 
 	if (aic_if_send_invalid_data_everytime == 0)
 		aic_if_send_invalid_data = 0;

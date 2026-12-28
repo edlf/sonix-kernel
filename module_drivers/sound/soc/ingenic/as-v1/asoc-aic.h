@@ -58,6 +58,7 @@ struct ingenic_aic_priv {
 	const char *clk_name;
 	const char *mux_select;
 	enum aic_stream_mode stream_mode;
+	/* on from probe; the other gates only while a stream of stream_mode is open */
 	bool is_bus_clk;
 };
 
@@ -73,6 +74,7 @@ struct ingenic_aic {
 	int rate;
 	int rate_t;
 	int rate_r;
+	unsigned long suspend_off;	/* priv[] clocks the suspend turned off */
 	/*for interrupt*/
 	int irqno;
 	unsigned int ror; /*counter for debug*/
@@ -88,7 +90,7 @@ struct ingenic_aic {
 
 const char *aic_work_mode_str(enum aic_mode mode);
 int aic_set_rate(struct device *aic, unsigned long freq, int stream);
-int aic_clk_ctrl(struct device *aic, bool enable);
+int aic_clk_ctrl(struct device *aic, int stream, bool enable);
 enum aic_mode aic_set_work_mode(struct device *aic, enum aic_mode module_mode,
 				bool enable);
 

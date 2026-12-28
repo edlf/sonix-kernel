@@ -201,6 +201,13 @@ static int ingenic_set_sysclk(struct snd_soc_dai *dai, int clk_id,
 	return 0;
 }
 
+/* whose clocks a stream needs, for aic_clk_ctrl() */
+static int ingenic_i2s_stream(struct snd_pcm_substream *substream)
+{
+	return substream->stream == SNDRV_PCM_STREAM_PLAYBACK ? STREAM_PLAY :
+								STREAM_RECORD;
+}
+
 static int ingenic_i2s_startup(struct snd_pcm_substream *substream,
                                struct snd_soc_dai *dai)
 {
@@ -245,7 +252,7 @@ static int ingenic_i2s_startup(struct snd_pcm_substream *substream,
 		ingenic_i2s->i2s_mode |= I2S_READ;
 	}
 
-	aic_clk_ctrl(aic, true);
+	aic_clk_ctrl(aic, ingenic_i2s_stream(substream), true);
 	return 0;
 }
 
@@ -457,7 +464,7 @@ static void ingenic_i2s_shutdown(struct snd_pcm_substream *substream,
 		__aic_disable(aic);
 	}
 
-	aic_clk_ctrl(aic, false);
+	aic_clk_ctrl(aic, ingenic_i2s_stream(substream), false);
 	return;
 }
 
@@ -474,7 +481,7 @@ static int ingenic_i2s_probe(struct snd_soc_dai *dai)
 	snd_soc_dai_init_dma_data(dai, &ingenic_i2s->playback_dma_data,
 	                          &ingenic_i2s->capture_dma_data);
 
-	aic_clk_ctrl(aic, true);
+	aic_clk_ctrl(aic, STREAM_COMMON, true);
 	__aic_reset(aic);
 	udelay(1);
 
@@ -506,7 +513,7 @@ static int ingenic_i2s_probe(struct snd_soc_dai *dai)
 #endif
 
 	__aic_enable(aic);
-	aic_clk_ctrl(aic, false);
+	aic_clk_ctrl(aic, STREAM_COMMON, false);
 	return 0;
 }
 

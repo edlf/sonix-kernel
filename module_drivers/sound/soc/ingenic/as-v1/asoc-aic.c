@@ -125,13 +125,24 @@ int aic_set_rate(struct device *aic, unsigned long freq, int stream)
 }
 EXPORT_SYMBOL_GPL(aic_set_rate);
 
-int aic_clk_ctrl(struct device *aic, bool enable)
+/*
+ * The clocks of one direction, STREAM_PLAY or STREAM_RECORD, or of both,
+ * STREAM_COMMON: the X1600's receive side has a divider and a gate of its own,
+ * which playback has no use for.
+ */
+int aic_clk_ctrl(struct device *aic, int stream, bool enable)
 {
 	struct ingenic_aic *ingenic_aic = dev_get_drvdata(aic);
 	int i;
 
 	for (i = 0; ingenic_aic->priv[i].clk_name != NULL; i++) {
 		if (ingenic_aic->priv[i].clk_mode == AIC_CLOCK_GATE) {
+			/* the AIC_STREAM_ and STREAM_ values are the same */
+			int mode = ingenic_aic->priv[i].stream_mode;
+
+			if (stream != STREAM_COMMON &&
+			    mode != AIC_STREAM_COMMON && mode != stream)
+				continue;
 			if (!ingenic_aic->priv[i].is_bus_clk) {
 				struct clk *clk = devm_clk_get(
 					ingenic_aic->dev,
@@ -200,6 +211,13 @@ static irqreturn_t ingenic_aic_irq_handler(int irq, void *dev_id)
 		return IRQ_WAKE_THREAD;
 	}
 	return IRQ_NONE;
+}
+
+/* turned on by the probe, for good */
+static bool aic_clk_from_probe(const struct ingenic_aic_priv *p)
+{
+	return p->clk_mode == AIC_CLOCK_CE ||
+	       (p->clk_mode == AIC_CLOCK_GATE && p->is_bus_clk);
 }
 
 static int ingenic_aic_probe(struct platform_device *pdev)
@@ -322,8 +340,7 @@ static int ingenic_aic_probe(struct platform_device *pdev)
 			platform_device_unregister(ingenic_aic->psubdev[i]);
 
 		for (i = 0; ingenic_aic->priv[i].clk_name != NULL; i++) {
-			if (ingenic_aic->priv[i].clk_mode == AIC_CLOCK_GATE ||
-			    ingenic_aic->priv[i].clk_mode == AIC_CLOCK_CE) {
+			if (aic_clk_from_probe(&ingenic_aic->priv[i])) {
 				struct clk *clk = devm_clk_get(
 					&pdev->dev,
 					ingenic_aic->priv[i].clk_name);
@@ -356,8 +373,7 @@ static void ingenic_aic_remove(struct platform_device *pdev)
 	platform_set_drvdata(pdev, NULL);
 
 	for (i = 0; ingenic_aic->priv[i].clk_name != NULL; i++) {
-		if (ingenic_aic->priv[i].clk_mode == AIC_CLOCK_GATE ||
-		    ingenic_aic->priv[i].clk_mode == AIC_CLOCK_CE) {
+		if (aic_clk_from_probe(&ingenic_aic->priv[i])) {
 			struct clk *clk = devm_clk_get(
 				&pdev->dev, ingenic_aic->priv[i].clk_name);
 			if (IS_ERR(clk))
@@ -380,8 +396,12 @@ static int ingenic_aic_suspend(struct platform_device *pdev, pm_message_t state)
 				&pdev->dev, ingenic_aic->priv[i].clk_name);
 			if (IS_ERR(clk))
 				return PTR_ERR(clk);
-			if (__clk_is_enabled(clk))
+			/* resume brings back these alone, not the idle gates */
+			if (__clk_is_enabled(clk)) {
 				clk_disable_unprepare(clk);
+				ingenic_aic->suspend_off |= BIT(i);
+			}
+			devm_clk_put(&pdev->dev, clk);
 		}
 	}
 
@@ -394,32 +414,33 @@ static int ingenic_aic_resume(struct platform_device *pdev)
 	int i;
 
 	for (i = 0; ingenic_aic->priv[i].clk_name != NULL; i++) {
-		if (ingenic_aic->priv[i].clk_mode == AIC_CLOCK_GATE ||
-		    ingenic_aic->priv[i].clk_mode == AIC_CLOCK_CE) {
+		if (ingenic_aic->suspend_off & BIT(i)) {
 			struct clk *clk = devm_clk_get(
 				&pdev->dev, ingenic_aic->priv[i].clk_name);
 			if (IS_ERR(clk))
 				return PTR_ERR(clk);
 			clk_prepare_enable(clk);
+			devm_clk_put(&pdev->dev, clk);
 		}
 	}
+	ingenic_aic->suspend_off = 0;
 
 	return 0;
 }
 #endif
 
 static const struct ingenic_aic_priv common_priv_data[] = {
-	{ .clk_mode = AIC_CLOCK_GATE, .clk_name = "gate_aic" },
+	{ .clk_mode = AIC_CLOCK_GATE, .clk_name = "gate_aic", .stream_mode = AIC_STREAM_COMMON },
 	{ .clk_mode = AIC_CLOCK_DIV, .clk_name = "cgu_i2s", .stream_mode = AIC_STREAM_PLAYBACK },
 	{},
 };
 
 static const struct ingenic_aic_priv x1600_priv_data[] = {
 	{ .clk_mode = AIC_CLOCK_GATE, .clk_name = "gate_audio", .is_bus_clk = true },
-	{ .clk_mode = AIC_CLOCK_GATE, .clk_name = "gate_i2s0t", .is_bus_clk = false },
-	{ .clk_mode = AIC_CLOCK_GATE, .clk_name = "gate_i2s0r", .is_bus_clk = false },
+	{ .clk_mode = AIC_CLOCK_GATE, .clk_name = "gate_i2s0t", .stream_mode = AIC_STREAM_PLAYBACK },
+	{ .clk_mode = AIC_CLOCK_GATE, .clk_name = "gate_i2s0r", .stream_mode = AIC_STREAM_RECORD },
 	{ .clk_mode = AIC_CLOCK_CE, .clk_name = "ce_i2s0t" },
-	{ .clk_mode = AIC_CLOCK_CE, .clk_name = "ce_i2s0r" },
+	{ .clk_mode = AIC_CLOCK_GATE, .clk_name = "ce_i2s0r", .stream_mode = AIC_STREAM_RECORD },
 	{ .clk_mode = AIC_CLOCK_DIV, .clk_name = "div_i2s0t", .stream_mode = AIC_STREAM_PLAYBACK },
 	{ .clk_mode = AIC_CLOCK_DIV, .clk_name = "div_i2s0r", .stream_mode = AIC_STREAM_RECORD },
 	{ .clk_mode = AIC_CLOCK_MUX, .clk_name = "mux_i2s0t", .mux_select = "epll" },
@@ -438,7 +459,7 @@ static const struct ingenic_aic_priv x2500_priv_data[] = {
 
 static const struct ingenic_aic_priv x2600_priv_data[] = {
 	{ .clk_mode = AIC_CLOCK_GATE, .clk_name = "gate_aic", .is_bus_clk = true },
-	{ .clk_mode = AIC_CLOCK_GATE, .clk_name = "gate_i2s", .is_bus_clk = false },
+	{ .clk_mode = AIC_CLOCK_GATE, .clk_name = "gate_i2s", .stream_mode = AIC_STREAM_COMMON },
 	{ .clk_mode = AIC_CLOCK_CE, .clk_name = "ce_i2st" },
 	{ .clk_mode = AIC_CLOCK_DIV, .clk_name = "div_i2s_mn", .stream_mode = AIC_STREAM_COMMON },
 	{ .clk_mode = AIC_CLOCK_MUX, .clk_name = "mux_i2scs", .mux_select = "epll" },
