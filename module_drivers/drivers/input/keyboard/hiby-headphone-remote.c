@@ -11,9 +11,10 @@
 //   hiby,switch = "headset";           hiby-sound-switch's switch that says a
 //                                      headset is plugged in; none: always
 //   mic-supply = <...>;                optional, the microphone bias
-//   poll-interval = <10>;              ms, while there is a remote to read;
-//                                      with no headset, or a plug without a
-//                                      remote, 200 ms
+//   poll-interval = <10>;              ms, while a button is in use and for
+//                                      2 s after; then 40 ms until the next
+//                                      one. With no headset, or a plug
+//                                      without a remote, 200 ms
 //   hiby,play-pause-mv = <0 10>;       mV windows of the buttons,
 //   hiby,volume-up-mv = <50 250>;      min <= mV < max; the volume buttons
 //   hiby,volume-down-mv = <350 550>;   are optional
@@ -77,6 +78,12 @@
 // itself needs three of its polls (200 ms) to change state, so an unplug and
 // a plug-in are both still seen.
 #define EARPODS_IDLE_POLL_MS	200
+// A remote with no button in use. The first poll that finds one goes back to
+// poll-interval, which debounces and times it: a first press is reported up to
+// this much later, and one shorter than this can be missed (a click is some
+// 80 ms or more). The clicks that follow are read at poll-interval.
+#define EARPODS_QUIET_POLL_MS	40
+#define EARPODS_QUIET_AFTER_MS	2000
 #define EARPODS_START_DELAY	msecs_to_jiffies(500)	// from "on" or resume to the first poll
 #define EARPODS_DEBOUNCE_MAX	5
 #define EARPODS_GUARD_MAX_MS	500
@@ -125,6 +132,8 @@ struct earpods_adc {
 	int active;			// the debounced one, -1: none
 	int guard_polls;		// hiby,release-guard-ms in polls
 	int guard;			// polls left in which a volume window is no button
+	int quiet_after;		// EARPODS_QUIET_AFTER_MS in polls
+	int busy;			// polls left at poll_ms, nothing in use since
 };
 
 static void earpods_report(struct input_dev *input, int code, int value)
@@ -269,6 +278,14 @@ static void earpods_scan(struct earpods_adc *ea, int mv)
 		ea->keys[i].process(ea, &ea->keys[i], ea->active == i);
 }
 
+// Nothing pressed, being debounced, guarded or counted: no poll until the next
+// press would do anything.
+static bool earpods_quiet(struct earpods_adc *ea)
+{
+	return ea->cand < 0 && ea->active < 0 && !ea->guard && !ea->keys[0].presses &&
+	       !ea->keys[0].releases && !ea->keys[0].holding;
+}
+
 static void earpods_mic_power(struct earpods_adc *ea, bool on)
 {
 	if (!ea->mic || ea->mic_on == on)
@@ -326,9 +343,16 @@ static void earpods_adc_work(struct work_struct *work)
 		} else {
 			ea->settle = 0;
 			ea->ready = true;
+			ea->busy = ea->quiet_after;
 		}
 	} else if (ea->ready) {
 		earpods_scan(ea, mv);
+		if (!earpods_quiet(ea))
+			ea->busy = ea->quiet_after;
+		else if (ea->busy > 0)
+			ea->busy--;
+		else
+			delay_ms = max_t(u32, delay_ms, EARPODS_QUIET_POLL_MS);
 	}
 
 next:
@@ -459,6 +483,7 @@ static int earpods_adc_probe(struct platform_device *pdev)
 	ea->debounce = clamp_val(ea->debounce, 1, EARPODS_DEBOUNCE_MAX);
 	device_property_read_u32(dev, "hiby,release-guard-ms", &guard);
 	ea->guard_polls = earpods_polls(min_t(u32, guard, EARPODS_GUARD_MAX_MS), ea->poll_ms);
+	ea->quiet_after = earpods_polls(EARPODS_QUIET_AFTER_MS, ea->poll_ms);
 	ea->cand = -1;
 	ea->active = -1;
 	if (device_property_read_string(dev, "hiby,switch", &ea->switch_name))
