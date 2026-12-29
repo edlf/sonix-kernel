@@ -49,6 +49,12 @@
 //   earpods_adc_sw   polling runs while "on" (it reads 1 or 0)
 //   raw_events       1 or 0, the centre button's mode; a switch releases
 //                    whatever is held and starts the counting over
+//   thresholds_mv    the buttons' windows, to calibrate a remote live: min max
+//                    in mV for centre, volume up and volume down (centre alone
+//                    without volume buttons), all in one write, ascending and
+//                    not overlapping. -EBUSY while a button is in use or clicks
+//                    are being counted. Not kept: the device tree's windows are
+//                    back at the next probe
 // Name the node earpods_adc for the 4.4 path,
 // /sys/devices/platform/earpods_adc/earpods_adc/. After a headset is plugged
 // in, readings in the centre button's window are ignored for up to ten polls.
@@ -67,6 +73,8 @@
 #include <linux/platform_device.h>
 #include <linux/property.h>
 #include <linux/regulator/consumer.h>
+#include <linux/string.h>
+#include <linux/sysfs.h>
 #include <linux/workqueue.h>
 
 #include "hiby-sound-switch.h"
@@ -274,6 +282,11 @@ static void earpods_scan(struct earpods_adc *ea, int mv)
 		ea->active = ea->cand;
 	if (prev == 0 && ea->active != 0)
 		ea->guard = ea->guard_polls;
+
+	// Press and release only happen on a change. The click counting also
+	// times what is between them: holds, repeats and the gap after a click.
+	if (ea->raw && ea->active == prev)
+		return;
 	for (i = 0; i < ea->nkeys; i++)
 		ea->keys[i].process(ea, &ea->keys[i], ea->active == i);
 }
@@ -416,9 +429,63 @@ static ssize_t raw_events_store(struct device *dev, struct device_attribute *att
 }
 static DEVICE_ATTR_RW(raw_events);
 
+static ssize_t thresholds_mv_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct earpods_adc *ea = dev_get_drvdata(dev);
+	int i, len = 0;
+
+	mutex_lock(&ea->lock);
+	for (i = 0; i < ea->nkeys; i++)
+		len += sysfs_emit_at(buf, len, "%u %u%c", ea->keys[i].min, ea->keys[i].max,
+				     i + 1 == ea->nkeys ? '\n' : ' ');
+	mutex_unlock(&ea->lock);
+	return len;
+}
+
+static ssize_t thresholds_mv_store(struct device *dev, struct device_attribute *attr,
+				   const char *buf, size_t count)
+{
+	struct earpods_adc *ea = dev_get_drvdata(dev);
+	u16 limits[2 * ARRAY_SIZE(ea->keys)];
+	char input[64], *cursor = input, *word;
+	int i, n = 0;
+
+	if (count >= sizeof(input) || memchr(buf, '\0', count))
+		return -EINVAL;
+	memcpy(input, buf, count);
+	input[count] = '\0';
+	while ((word = strsep(&cursor, " \t\r\n"))) {
+		if (!*word)
+			continue;
+		if (n >= 2 * ea->nkeys || kstrtou16(word, 10, &limits[n]))
+			return -EINVAL;
+		n++;
+	}
+	if (n != 2 * ea->nkeys)
+		return -EINVAL;
+	for (i = 0; i < n; i += 2)
+		if (limits[i] >= limits[i + 1] || (i && limits[i] < limits[i - 1]))
+			return -EINVAL;
+
+	mutex_lock(&ea->lock);
+	// Never turn a held button into another one, or drop pending clicks.
+	if (ea->active >= 0 || ea->cand >= 0 || ea->keys[0].presses) {
+		mutex_unlock(&ea->lock);
+		return -EBUSY;
+	}
+	for (i = 0; i < ea->nkeys; i++) {
+		ea->keys[i].min = limits[2 * i];
+		ea->keys[i].max = limits[2 * i + 1];
+	}
+	mutex_unlock(&ea->lock);
+	return count;
+}
+static DEVICE_ATTR_RW(thresholds_mv);
+
 static struct attribute *earpods_adc_attrs[] = {
 	&dev_attr_earpods_adc_sw.attr,
 	&dev_attr_raw_events.attr,
+	&dev_attr_thresholds_mv.attr,
 	NULL,
 };
 
