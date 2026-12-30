@@ -110,8 +110,11 @@
 #include <linux/power_supply.h>
 #include <linux/reboot.h>
 #include <linux/regmap.h>
+#include <linux/regulator/consumer.h>
 #include <linux/regulator/driver.h>
 #include <linux/workqueue.h>
+
+#include <mfd/hiby-axp2101.h>
 
 // Registers.
 #define AXP_STATUS1		0x00	// bit 5 VBUS good, bit 3 battery present
@@ -350,6 +353,18 @@ static const struct regulator_ops axp2101_ops_range = {
 	.is_enabled = regulator_is_enabled_regmap,
 };
 
+static int axp2101_bldo_disable(struct regulator_dev *rdev);
+
+static const struct regulator_ops axp2101_ops_bldo = {
+	.list_voltage = regulator_list_voltage_linear,
+	.map_voltage = regulator_map_voltage_linear,
+	.set_voltage_sel = regulator_set_voltage_sel_regmap,
+	.get_voltage_sel = regulator_get_voltage_sel_regmap,
+	.enable = regulator_enable_regmap,
+	.disable = axp2101_bldo_disable,
+	.is_enabled = regulator_is_enabled_regmap,
+};
+
 static const struct linear_range axp2101_dcdc2_ranges[] = {
 	REGULATOR_LINEAR_RANGE(500000, 0x00, 0x46, 10000),
 	REGULATOR_LINEAR_RANGE(1220000, 0x47, 0x57, 20000),
@@ -388,6 +403,10 @@ enum {
 	.owner = THIS_MODULE
 
 #define AXP_DESC(_id, _name, _min, _step, _n, _vreg, _vmask, _ereg, _emask)	\
+	AXP_DESC_OPS(_id, _name, _min, _step, _n, _vreg, _vmask, _ereg, _emask,	\
+		     &axp2101_ops)
+
+#define AXP_DESC_OPS(_id, _name, _min, _step, _n, _vreg, _vmask, _ereg, _emask, _ops) \
 	[_id] = {								\
 		AXP_DESC_COMMON(_id, _name),					\
 		.n_voltages = (_n),						\
@@ -397,7 +416,7 @@ enum {
 		.vsel_mask = (_vmask),						\
 		.enable_reg = (_ereg),						\
 		.enable_mask = (_emask),					\
-		.ops = &axp2101_ops,						\
+		.ops = (_ops),							\
 	}
 
 #define AXP_DESC_RANGES(_id, _name, _ranges, _n, _vreg, _vmask, _ereg, _emask)	\
@@ -428,8 +447,10 @@ static const struct regulator_desc axp2101_regulators[AXP2101_NR_RAILS] = {
 	AXP_DESC(AXP_ALDO2, "aldo2", 500000, 100000, 31, AXP_ALDO2_V, 0x1f, AXP_LDO_EN0, BIT(1)),
 	AXP_DESC(AXP_ALDO3, "aldo3", 500000, 100000, 31, AXP_ALDO3_V, 0x1f, AXP_LDO_EN0, BIT(2)),
 	AXP_DESC(AXP_ALDO4, "aldo4", 500000, 100000, 31, AXP_ALDO4_V, 0x1f, AXP_LDO_EN0, BIT(3)),
-	AXP_DESC(AXP_BLDO1, "bldo1", 500000, 100000, 31, AXP_BLDO1_V, 0x1f, AXP_LDO_EN0, BIT(4)),
-	AXP_DESC(AXP_BLDO2, "bldo2", 500000, 100000, 31, AXP_BLDO2_V, 0x1f, AXP_LDO_EN0, BIT(5)),
+	AXP_DESC_OPS(AXP_BLDO1, "bldo1", 500000, 100000, 31, AXP_BLDO1_V, 0x1f, AXP_LDO_EN0,
+		     BIT(4), &axp2101_ops_bldo),
+	AXP_DESC_OPS(AXP_BLDO2, "bldo2", 500000, 100000, 31, AXP_BLDO2_V, 0x1f, AXP_LDO_EN0,
+		     BIT(5), &axp2101_ops_bldo),
 	AXP_DESC(AXP_DLDO1, "dldo1", 500000, 100000, 29, AXP_DLDO1_V, 0x1f, AXP_LDO_EN0, BIT(7)),
 	AXP_DESC(AXP_DLDO2, "dldo2", 500000, 50000, 19, AXP_DLDO2_V, 0x1f, AXP_LDO_EN1, BIT(0)),
 	AXP_DESC(AXP_CPUSLDO, "cpusldo", 500000, 50000, 19, AXP_CPUSLDO_V, 0x1f, AXP_LDO_EN0, BIT(6)),
@@ -479,7 +500,50 @@ struct axp2101 {
 	bool held_unknown;		// held at probe without a battery voltage
 	ktime_t hold_last;		// when the hold was looked at
 	u8 hold_usb_online;		// usb_online then
+
+	enum {
+		BLDO_SINGLE,		// each rail by its own bit
+		BLDO_PAIR,		// the next one off takes the other with it
+		BLDO_PAIR_CUT,		// done: the other one is already off
+	} bldo_off;			// axp2101_disable_bldo_pair()
 };
+
+// BLDO1 and BLDO2 are the LCD panel's supplies. Firmware 2.1 of the R1 takes
+// both away in the same instant (its axp2101_r1_disable): one write that
+// clears both bits, for the first of the two, and nothing for the second.
+static int axp2101_bldo_disable(struct regulator_dev *rdev)
+{
+	struct axp2101 *axp = rdev_get_drvdata(rdev);
+	int ret;
+
+	if (axp->bldo_off == BLDO_SINGLE)
+		return regulator_disable_regmap(rdev);
+	if (axp->bldo_off == BLDO_PAIR_CUT)
+		return 0;
+	ret = regmap_update_bits(axp->regmap, AXP_LDO_EN0, BIT(4) | BIT(5), 0);
+	if (!ret)
+		axp->bldo_off = BLDO_PAIR_CUT;
+	return ret;
+}
+
+// Through the regulator core, so that its use counts stay right. The caller
+// keeps two calls from running at once.
+int axp2101_disable_bldo_pair(struct regulator *bldo1, struct regulator *bldo2)
+{
+	struct axp2101 *axp = regulator_get_drvdata(bldo1);
+	int ret;
+
+	if (axp != regulator_get_drvdata(bldo2))
+		return -EINVAL;
+
+	axp->bldo_off = BLDO_PAIR;
+	ret = regulator_disable(bldo1);
+	if (!ret)
+		ret = regulator_disable(bldo2);
+	axp->bldo_off = BLDO_SINGLE;
+	return ret;
+}
+EXPORT_SYMBOL_GPL(axp2101_disable_bldo_pair);
 
 
 // The TS pin as a resistance, ohm, to tenths of a degree Celsius.

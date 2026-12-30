@@ -6,10 +6,15 @@
  * "hiby,r1-panel": 480x800, an LG35583 or an ST7701S, told apart by the
  * voltage on a SADC channel (below 1000 mV: the LG35583); 16-bit SPI words
  * for the LG35583, 9-bit (D/C first) for the ST7701S. Power as the R1's
- * lcd_lg35583 module in firmware 2.0 runs it: VCCIO, 50 ms, CS high, VCC;
- * off, Display Off and Sleep In, VCC, 50 ms, VCCIO; at least 300 ms off
- * before the next power-up; the pixel clock pin released before the panel
- * goes off.
+ * lcd_lg35583, soc_fb and axp2101 modules in firmware 2.1 run it, which
+ * HiBy changed against display glitches:
+ *  - LG35583, 3.0 V: VCCIO, CS high, VCC, 1 ms, reset; off, Display Off,
+ *    Sleep In, reset and CS low, VCC and VCCIO in the same instant; at
+ *    least 610 ms off before the next power-up;
+ *  - ST7701S, 2.8 V: as the R3 Pro II's below, but for the reset's timing;
+ *  - the LCD bus held low whenever the panel is off, until it is set up.
+ *    Firmware 2.1 does that for the LG35583 alone, and stops the controller
+ *    before the ST7701S goes off; here the controller stops after the panel.
  *
  * "hiby,r3proii-panel": 480x720 ST7701S (SBTC033001), 9-bit SPI. Power as
  * the R3 Pro II's lcd_st7701_sbtc033001 module: VCCIO, 5 ms, VCC, 5 ms,
@@ -27,6 +32,7 @@
 #include <linux/fb.h>
 #include <linux/gpio/consumer.h>
 #include <linux/jiffies.h>
+#include <linux/ktime.h>
 #include <linux/lcd.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -37,15 +43,17 @@
 #include "../include/ingenicfb.h"
 
 #define LCD_ID_ST7701S_MV	1000	/* at or above: the ST7701S */
-#define R1_MIN_OFF_MS		300	/* firmware 2.0: 30 jiffies at HZ=100 */
+#define LG35583_MIN_OFF_MS	610	/* firmware 2.1 */
+#define LG35583_UV		3000000
+#define R1_ST7701S_UV		2800000
 #define SLEEP_IN_OUT_MS		120	/* both ICs: Sleep In to Sleep Out */
 
 /*
  * R1: a screen blank leaves the panel in Sleep In with its supplies up,
  * instead of powering it down, and the unblank needs only Sleep Out and
  * Display On -- about 150 ms less than the power-up, reset and set-up. A
- * suspend and the shutdown still power it down. Firmware 2.0 always powers
- * the panel down; the sleep costs nothing measurable: screen off while
+ * suspend and the shutdown still power it down. The stock firmware always
+ * powers the panel down; the sleep costs nothing measurable: screen off while
  * playing, 0.23-0.30 W from USB either way (on an inline meter), the panel
  * asleep being well under 1 mW of it. Read at each blank, so it can be
  * changed at run time (/sys/module/panel_hiby/parameters/blank_sleep), or
@@ -55,6 +63,7 @@ static bool blank_sleep = true;
 module_param(blank_sleep, bool, 0644);
 MODULE_PARM_DESC(blank_sleep, "R1: a blank puts the panel to sleep instead of powering it down");
 
+#include <mfd/hiby-axp2101.h>
 #include <mfd/ingenic-adc-aux.h>
 
 enum hiby_panel_model {
@@ -65,7 +74,7 @@ enum hiby_panel_model {
 struct hiby_panel {
 	struct device *dev;
 	enum hiby_panel_model model;
-	bool st7701s;			/* R1: the ST7701S version */
+	bool st7701s;			/* else the LG35583, on some R1 */
 
 	struct gpio_desc *reset, *cs, *sck, *mosi;
 	struct regulator *vcc, *vccio;	/* NULL: left to the boot loader */
@@ -78,7 +87,8 @@ struct hiby_panel {
 	struct mutex lock;
 	int power;			/* FB_BLANK_* */
 	int power_at_suspend;
-	unsigned long off_since;	/* jiffies */
+	bool supplies_on;		/* LG35583: both enabled, by this driver */
+	bool shut_down;			/* system going down: stays off */
 	bool asleep;			/* blanked, but in Sleep In, powered */
 	unsigned long asleep_since;	/* jiffies */
 };
@@ -398,70 +408,17 @@ static void pins_select(struct hiby_panel *p, struct pinctrl_state *state)
 		pinctrl_select_state(p->pinctrl, state);
 }
 
-/* Reset pulse: high 5 ms, low 50 ms, high, 30 ms */
+/* Reset pulse: high 50 ms (R3 Pro II: 5), low 50 ms, high, 50 ms (30) */
 static void panel_reset(struct hiby_panel *p)
 {
+	bool r1 = p->model == PANEL_R1;
+
 	gpiod_set_value(p->reset, 1);
-	msleep(5);
+	msleep(r1 ? 50 : 5);
 	gpiod_set_value(p->reset, 0);
 	msleep(50);
 	gpiod_set_value(p->reset, 1);
-	msleep(30);
-}
-
-/* VCCIO, 50 ms, CS high, VCC, then reset and the set-up */
-static int r1_power_on(struct hiby_panel *p)
-{
-	unsigned long ready = p->off_since + msecs_to_jiffies(R1_MIN_OFF_MS);
-	int ret;
-
-	if (time_before(jiffies, ready))
-		msleep(jiffies_to_msecs(ready - jiffies));
-
-	ret = supply_set(p, p->vccio, true);
-	if (ret)
-		return ret;
-	msleep(50);
-	gpiod_set_value(p->cs, 1);
-	ret = supply_set(p, p->vcc, true);
-	if (ret) {
-		supply_set(p, p->vccio, false);
-		return ret;
-	}
-	msleep(5);
-	panel_reset(p);
-
-	if (p->st7701s)
-		send9(p, r1_st7701s_init_seq, ARRAY_SIZE(r1_st7701s_init_seq));
-	else
-		lg35583_init(p);
-	pins_select(p, p->pins_default);
-	return 0;
-}
-
-/* CS high, VCCIO, 5 ms, VCC, 5 ms, reset, the set-up, 120 ms, on */
-static int r3proii_power_on(struct hiby_panel *p)
-{
-	int ret;
-
-	gpiod_set_value(p->cs, 1);
-	ret = supply_set(p, p->vccio, true);
-	if (ret)
-		return ret;
-	msleep(5);
-	ret = supply_set(p, p->vcc, true);
-	if (ret) {
-		supply_set(p, p->vccio, false);
-		return ret;
-	}
-	msleep(5);
-	panel_reset(p);
-
-	send9(p, r3proii_init_seq, ARRAY_SIZE(r3proii_init_seq));
-	msleep(120);
-	spi_write9(p, CMD(0x29));
-	pins_select(p, p->pins_default);
-	return 0;
+	msleep(r1 ? 50 : 30);
 }
 
 static void spi_lines_low(struct hiby_panel *p)
@@ -471,40 +428,140 @@ static void spi_lines_low(struct hiby_panel *p)
 	gpiod_set_value(p->cs, 0);
 }
 
-/* Pixel clock pin released, Display Off, Sleep In, reset, VCC, 50 ms, VCCIO */
-static void r1_power_off(struct hiby_panel *p)
+/*
+ * When the LG35583 may have its supplies again. On the boot-time clock, which
+ * runs through a suspend. The boot loader turned the panel off before it
+ * started Linux; if not, hiby_panel_probe() finds the supplies on. Not in
+ * struct hiby_panel, to hold for a second probe too.
+ */
+static ktime_t lg35583_ready = LG35583_MIN_OFF_MS * NSEC_PER_MSEC;
+
+/* VCC and VCCIO off in one write to the PMIC, and the off time starts */
+static int lg35583_supplies_off(struct hiby_panel *p)
+{
+	int ret = 0, tries;
+
+	if (!p->supplies_on)
+		return 0;
+
+	for (tries = 0; tries < 3; tries++) {
+		if (tries)
+			usleep_range(1000, 2000);
+		ret = axp2101_disable_bldo_pair(p->vcc, p->vccio);
+		if (!ret)
+			break;
+	}
+	if (ret) {
+		dev_err(p->dev, "supplies off: %d\n", ret);
+		return ret;
+	}
+	p->supplies_on = false;
+	lg35583_ready = ktime_add_ms(ktime_get_boottime(), LG35583_MIN_OFF_MS);
+	return 0;
+}
+
+/* VCCIO, CS high, VCC, 1 ms, then reset and the set-up */
+static int lg35583_power_on(struct hiby_panel *p)
+{
+	s64 wait;
+	int ret;
+
+	/* still on: the boot loader left them so, or the last cut failed */
+	ret = lg35583_supplies_off(p);
+	if (ret)
+		return ret;
+	while ((wait = ktime_us_delta(lg35583_ready, ktime_get_boottime())) > 0)
+		fsleep(wait);
+
+	pins_select(p, p->pins_sleep);
+	ret = supply_set(p, p->vccio, true);
+	if (ret)
+		return ret;
+	gpiod_set_value(p->cs, 1);
+	ret = supply_set(p, p->vcc, true);
+	if (ret) {
+		gpiod_set_value(p->cs, 0);
+		supply_set(p, p->vccio, false);
+		lg35583_ready = ktime_add_ms(ktime_get_boottime(),
+					     LG35583_MIN_OFF_MS);
+		return ret;
+	}
+	p->supplies_on = p->vcc && p->vccio;
+	usleep_range(1000, 2000);
+	panel_reset(p);
+
+	lg35583_init(p);
+	pins_select(p, p->pins_default);
+	return 0;
+}
+
+/* The bus low, Display Off, Sleep In, reset and CS low, both supplies */
+static void lg35583_power_off(struct hiby_panel *p)
 {
 	pins_select(p, p->pins_sleep);
-	if (p->st7701s) {
-		spi_write9(p, CMD(0x28));
-		msleep(5);
-		spi_write9(p, CMD(0x10));
-	} else {
-		lg_writecomm(p, 0x2800);
-		msleep(5);
-		lg_writecomm(p, 0x1000);
+	lg_writecomm(p, 0x2800);
+	usleep_range(1000, 2000);
+	lg_writecomm(p, 0x1000);
+	usleep_range(1000, 2000);
+	gpiod_set_value(p->reset, 0);
+	gpiod_set_value(p->cs, 0);
+	lg35583_supplies_off(p);
+	spi_lines_low(p);
+}
+
+/* CS high, VCCIO, 5 ms, VCC, 5 ms, reset, the set-up */
+static int st7701s_power_on(struct hiby_panel *p)
+{
+	int ret;
+
+	gpiod_set_value(p->cs, 1);
+	ret = supply_set(p, p->vccio, true);
+	if (ret)
+		return ret;
+	msleep(5);
+	ret = supply_set(p, p->vcc, true);
+	if (ret) {
+		supply_set(p, p->vccio, false);
+		return ret;
 	}
 	msleep(5);
-	gpiod_set_value(p->reset, 0);
-	supply_set(p, p->vcc, false);
-	msleep(50);
-	supply_set(p, p->vccio, false);
-	spi_lines_low(p);
-	p->off_since = jiffies;
+	panel_reset(p);
+
+	if (p->model == PANEL_R3PROII) {
+		send9(p, r3proii_init_seq, ARRAY_SIZE(r3proii_init_seq));
+		msleep(120);
+		spi_write9(p, CMD(0x29));
+	} else {
+		send9(p, r1_st7701s_init_seq, ARRAY_SIZE(r1_st7701s_init_seq));
+	}
+	pins_select(p, p->pins_default);
+	return 0;
 }
 
 /* Reset low, VCCIO, VCC: no commands */
-static void r3proii_power_off(struct hiby_panel *p)
+static void st7701s_power_off(struct hiby_panel *p)
 {
 	pins_select(p, p->pins_sleep);
 	gpiod_set_value(p->reset, 0);
 	supply_set(p, p->vccio, false);
 	supply_set(p, p->vcc, false);
 	spi_lines_low(p);
-	p->off_since = jiffies;
 }
 
-/* R1, supplies up: Display Off, a frame, Sleep In, pixel clock pin released */
+static int hiby_panel_power_on(struct hiby_panel *p)
+{
+	return p->st7701s ? st7701s_power_on(p) : lg35583_power_on(p);
+}
+
+static void hiby_panel_power_off(struct hiby_panel *p)
+{
+	if (p->st7701s)
+		st7701s_power_off(p);
+	else
+		lg35583_power_off(p);
+}
+
+/* R1, supplies up: Display Off, a frame, Sleep In, the LCD bus low */
 static void r1_sleep(struct hiby_panel *p)
 {
 	if (p->st7701s) {
@@ -522,7 +579,7 @@ static void r1_sleep(struct hiby_panel *p)
 }
 
 /*
- * R1 out of r1_sleep(): the pixel clock back first, then Sleep Out, the
+ * R1 out of r1_sleep(): the LCD bus back first, then Sleep Out, the
  * set-up's own wait after it, and Display On. The registers kept their
  * values through the sleep.
  */
@@ -565,13 +622,14 @@ static int panel_power(struct hiby_panel *p, int power, bool may_sleep)
 	may_sleep = may_sleep && p->model == PANEL_R1;
 
 	mutex_lock(&p->lock);
-	if (POWER_IS_ON(power) && !POWER_IS_ON(p->power)) {
+	if (POWER_IS_ON(power) && p->shut_down) {
+		ret = -ESHUTDOWN;
+	} else if (POWER_IS_ON(power) && !POWER_IS_ON(p->power)) {
 		if (p->asleep) {
 			r1_wake(p);
 			p->asleep = false;
 		} else {
-			ret = p->model == PANEL_R3PROII ? r3proii_power_on(p) :
-							  r1_power_on(p);
+			ret = hiby_panel_power_on(p);
 		}
 		if (!ret)
 			backlight_enable(p->backlight);
@@ -580,14 +638,12 @@ static int panel_power(struct hiby_panel *p, int power, bool may_sleep)
 		if (may_sleep) {
 			r1_sleep(p);
 			p->asleep = true;
-		} else if (p->model == PANEL_R3PROII) {
-			r3proii_power_off(p);
 		} else {
-			r1_power_off(p);
+			hiby_panel_power_off(p);
 		}
 	} else if (!POWER_IS_ON(power) && p->asleep && !may_sleep) {
 		/* asleep, and now a suspend or the shutdown: all the way down */
-		r1_power_off(p);
+		hiby_panel_power_off(p);
 		p->asleep = false;
 	}
 	if (!ret)
@@ -772,6 +828,37 @@ static int r1_detect(struct hiby_panel *p)
 	return 0;
 }
 
+/*
+ * R1: the supplies' voltage for the panel found, and whether the boot loader
+ * left them on. An LG35583 then gets its whole off time before the power-up,
+ * which takes them as its own to switch off.
+ */
+static void r1_setup_supplies(struct hiby_panel *p)
+{
+	int uv = p->st7701s ? R1_ST7701S_UV : LG35583_UV;
+	int ret;
+
+	if (!p->vcc || !p->vccio)
+		return;
+
+	ret = regulator_set_voltage(p->vccio, uv, uv);
+	if (!ret)
+		ret = regulator_set_voltage(p->vcc, uv, uv);
+	if (ret)
+		dev_warn(p->dev, "supplies not set to %d uV: %d\n", uv, ret);
+
+	if (p->st7701s || (regulator_is_enabled(p->vccio) <= 0 &&
+			   regulator_is_enabled(p->vcc) <= 0))
+		return;
+	if (supply_set(p, p->vccio, true))
+		return;
+	if (supply_set(p, p->vcc, true)) {
+		supply_set(p, p->vccio, false);
+		return;
+	}
+	p->supplies_on = true;
+}
+
 static int hiby_panel_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -786,11 +873,11 @@ static int hiby_panel_probe(struct platform_device *pdev)
 	mutex_init(&p->lock);
 	platform_set_drvdata(pdev, p);
 
-	/* CS idles high; the others low until the power-up sequence */
+	/* all low until the power-up sequence: the panel has no supplies yet */
 	p->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
 	if (IS_ERR(p->reset))
 		return dev_err_probe(dev, PTR_ERR(p->reset), "reset gpio\n");
-	p->cs = devm_gpiod_get(dev, "spi-cs", GPIOD_OUT_HIGH);
+	p->cs = devm_gpiod_get(dev, "spi-cs", GPIOD_OUT_LOW);
 	if (IS_ERR(p->cs))
 		return dev_err_probe(dev, PTR_ERR(p->cs), "cs gpio\n");
 	p->sck = devm_gpiod_get(dev, "spi-sck", GPIOD_OUT_LOW);
@@ -809,7 +896,7 @@ static int hiby_panel_probe(struct platform_device *pdev)
 	if (!p->vcc || !p->vccio)
 		dev_info(dev, "no panel supplies: relying on the boot loader\n");
 
-	/* "default": the LCD pins; "sleep": the pixel clock pin released */
+	/* "default": the LCD pins; "sleep": low (R3 Pro II: the pixel clock) */
 	p->pinctrl = devm_pinctrl_get(dev);
 	if (!IS_ERR(p->pinctrl)) {
 		p->pins_default = pinctrl_lookup_state(p->pinctrl, "default");
@@ -820,11 +907,16 @@ static int hiby_panel_probe(struct platform_device *pdev)
 		ret = r1_detect(p);
 		if (ret)
 			return ret;
+	} else {
+		p->st7701s = true;
 	}
 
 	p->backlight = devm_of_find_backlight(dev);
 	if (IS_ERR(p->backlight))
 		return dev_err_probe(dev, PTR_ERR(p->backlight), "backlight\n");
+
+	if (p->model == PANEL_R1)
+		r1_setup_supplies(p);
 
 	hiby_panel_fill(p);
 
@@ -833,9 +925,7 @@ static int hiby_panel_probe(struct platform_device *pdev)
 	if (IS_ERR(p->lcd))
 		return dev_err_probe(dev, PTR_ERR(p->lcd), "lcd device\n");
 
-	/* the boot loader turned the panel off before starting Linux */
 	p->power = FB_BLANK_POWERDOWN;
-	p->off_since = jiffies - msecs_to_jiffies(R1_MIN_OFF_MS);
 	ret = hiby_panel_set_power(p->lcd, FB_BLANK_UNBLANK);
 	if (ret)
 		return ret;
@@ -855,13 +945,20 @@ static void hiby_panel_remove(struct platform_device *pdev)
 	hiby_panel_set_power(p->lcd, FB_BLANK_POWERDOWN);
 }
 
-/* Halt and power-off turn the panel off (firmware 2.0's reboot notifier) */
+/*
+ * Halt and power-off turn the panel off, and nothing turns it on again
+ * (soc_fb's reboot notifier in firmware 2.1); here a reboot does too.
+ */
 static void hiby_panel_shutdown(struct platform_device *pdev)
 {
 	struct hiby_panel *p = platform_get_drvdata(pdev);
 
-	if (p && p->lcd)
+	if (p && p->lcd) {
+		mutex_lock(&p->lock);
+		p->shut_down = true;
+		mutex_unlock(&p->lock);
 		hiby_panel_set_power(p->lcd, FB_BLANK_POWERDOWN);
+	}
 }
 
 static int hiby_panel_suspend(struct device *dev)

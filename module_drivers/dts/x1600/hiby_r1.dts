@@ -232,9 +232,11 @@
 	/* the LCD panel, set up over SPI on SCK PA00, MOSI PA01, CS PA30 */
 	panel: lcd-panel {
 		compatible = "hiby,r1-panel";
-		pinctrl-names = "default", "sleep";
+		/* "init": low from before the probe until the panel is set up */
+		pinctrl-names = "default", "sleep", "init";
 		pinctrl-0 = <&hiby_lcd_pins>;
-		pinctrl-1 = <&hiby_lcd_pclk_off>;
+		pinctrl-1 = <&hiby_lcd_pins_low>;
+		pinctrl-2 = <&hiby_lcd_pins_low>;
 		/* put out by the panel before it powers down */
 		backlight = <&backlight>;
 		reset-gpios = <&gpa 31 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
@@ -395,15 +397,19 @@
 				regulator-boot-on;
 			};
 
+			/*
+			 * The panel's supplies: 3.0 V for the LG35583, 2.8 V for
+			 * the ST7701S (firmware 2.1), set by its driver.
+			 */
 			reg_lcd_vcc: bldo1 {
 				regulator-name = "lcd-vcc";
-				regulator-min-microvolt = <3000000>;
+				regulator-min-microvolt = <2800000>;
 				regulator-max-microvolt = <3000000>;
 			};
 
 			reg_lcd_vccio: bldo2 {
 				regulator-name = "lcd-vccio";
-				regulator-min-microvolt = <3000000>;
+				regulator-min-microvolt = <2800000>;
 				regulator-max-microvolt = <3000000>;
 			};
 
@@ -582,9 +588,13 @@
 		ingenic,pinmux-funcsel = <PINCTL_FUNCTION0>;
 	};
 
-	/* the pixel clock released, low, while the panel is off */
-	hiby_lcd_pclk_off: hiby-lcd-pclk-off {
-		ingenic,pinmux = <&gpa 24 24>;
+	/*
+	 * The whole bus low while the panel is off, as firmware 2.1 holds it
+	 * (2.0: the pixel clock only): a line left high would feed a panel
+	 * without supplies through its inputs.
+	 */
+	hiby_lcd_pins_low: hiby-lcd-pins-low {
+		ingenic,pinmux = <&gpa 2 7 &gpa 10 15 &gpa 18 27>;
 		ingenic,pinmux-funcsel = <PINCTL_FUNCLOLVL>;
 	};
 
