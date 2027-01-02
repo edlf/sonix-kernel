@@ -4,7 +4,7 @@
 # boot: the end of charge voltage and the AXP2101's charge current.
 #
 # The flags are the ",lL,sS" the player writes after the boot logo marker:
-# 19 bytes at 0x20000 of the ota partition, /dev/mtd5 (the player's otamarker.c):
+# 19 bytes at 0x20000 of the "ota" partition (the player's otamarker.c):
 #
 #     theme:T,aA,cC,lL,sS
 #
@@ -23,15 +23,21 @@ CAP_UV=4200000
 SLOW_MA=500
 NORMAL_MA=700
 
+# mtd5, or mtd3 on a player without the recovery's partitions
+ota=/dev/mtd5
+while read -r dev _ _ name; do
+	[ "$name" = '"ota"' ] && ota=/dev/${dev%:}
+done < /proc/mtd
+
 # mdev, started just before, may not have made the node yet
 n=50
-while [ ! -e /dev/mtd5 ] && [ $n -gt 0 ]; do
+while [ ! -e $ota ] && [ $n -gt 0 ]; do
 	sleep 0.02
 	n=$((n - 1))
 done
 
 # an erased page reads back as 0xff bytes: only the marker's characters kept
-marker=$(nanddump -q -s 0x20000 -l 19 -a /dev/mtd5 2>/dev/null | tr -cd 'a-z0-9:,')
+marker=$(nanddump -q -s 0x20000 -l 19 -a $ota 2>/dev/null | tr -cd 'a-z0-9:,')
 cap=0
 slow=0
 case "$marker" in theme:*,l1 | theme:*,l1,*) cap=1 ;; esac
